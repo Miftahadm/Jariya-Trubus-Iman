@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
@@ -29,8 +30,17 @@ interface PersistedDatabase {
   receiptSequence: number;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const IS_READONLY_FS = Boolean(
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+);
+const DATA_DIR = IS_READONLY_FS
+  ? path.join(os.tmpdir(), 'jariya-trubus-iman')
+  : path.resolve(process.cwd(), 'data');
 const DATA_FILE = path.join(DATA_DIR, 'jariya-db.json');
+
+declare global {
+  var _jariyaMemoryDb: PersistedDatabase | undefined;
+}
 
 function createSeedDatabase(): PersistedDatabase {
   const now = new Date().toISOString();
@@ -342,25 +352,43 @@ export function isSupabaseEnabled(): boolean {
 }
 
 function readLocalDb(): PersistedDatabase {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+  if (global._jariyaMemoryDb) {
+    return global._jariyaMemoryDb;
   }
-  if (!fs.existsSync(DATA_FILE)) {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    if (!fs.existsSync(DATA_FILE)) {
+      const seed = createSeedDatabase();
+      fs.writeFileSync(DATA_FILE, JSON.stringify(seed, null, 2), 'utf8');
+      global._jariyaMemoryDb = seed;
+      return seed;
+    }
+    const raw = fs.readFileSync(DATA_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as PersistedDatabase;
+    global._jariyaMemoryDb = parsed;
+    return parsed;
+  } catch (err) {
+    console.warn('Filesystem read/write unavailable, using in-memory store:', err);
     const seed = createSeedDatabase();
-    fs.writeFileSync(DATA_FILE, JSON.stringify(seed, null, 2), 'utf8');
+    global._jariyaMemoryDb = seed;
     return seed;
   }
-  const raw = fs.readFileSync(DATA_FILE, 'utf8');
-  return JSON.parse(raw) as PersistedDatabase;
 }
 
 function writeLocalDb(db: PersistedDatabase): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+  global._jariyaMemoryDb = db;
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    const tmpFile = `${DATA_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(db, null, 2), 'utf8');
+    fs.renameSync(tmpFile, DATA_FILE);
+  } catch (err) {
+    console.warn('Filesystem persistence skipped (read-only environment):', err);
   }
-  const tmpFile = `${DATA_FILE}.tmp`;
-  fs.writeFileSync(tmpFile, JSON.stringify(db, null, 2), 'utf8');
-  fs.renameSync(tmpFile, DATA_FILE);
 }
 
 async function ensureSupabaseSeeded(sb: SupabaseClient): Promise<void> {
@@ -461,14 +489,18 @@ async function ensureSupabaseSeeded(sb: SupabaseClient): Promise<void> {
 export async function getAdminPasscodeHashFromStore(): Promise<string | null> {
   const sb = getSupabaseClient();
   if (sb) {
-    await ensureSupabaseSeeded(sb);
-    const { data, error } = await sb
-      .from('site_settings')
-      .select('admin_passcode_hash')
-      .eq('id', 'default')
-      .single();
-    if (error) throw new Error(error.message);
-    return (data?.admin_passcode_hash as string | null) ?? null;
+    try {
+      await ensureSupabaseSeeded(sb);
+      const { data, error } = await sb
+        .from('site_settings')
+        .select('admin_passcode_hash')
+        .eq('id', 'default')
+        .single();
+      if (error) throw new Error(error.message);
+      return (data?.admin_passcode_hash as string | null) ?? null;
+    } catch (err) {
+      console.warn('Supabase admin passcode read failed, using fallback store:', err);
+    }
   }
   const db = readLocalDb();
   return db.settings.adminPasscodeHash ?? null;
@@ -512,116 +544,120 @@ export async function getBootstrapData(includeSensitive = false): Promise<Bootst
   const sb = getSupabaseClient();
 
   if (sb) {
-    await ensureSupabaseSeeded(sb);
-    const [settingsRes, donorsRes, txRes, appsRes, verRes] = await Promise.all([
-      sb.from('site_settings').select('*').eq('id', 'default').single(),
-      sb.from('donors').select('*'),
-      sb.from('transactions').select('*').order('created_at', { ascending: false }),
-      sb.from('super_apps').select('*').order('updated_at', { ascending: false }),
-      sb.from('app_versions').select('*').order('released_at', { ascending: false }),
-    ]);
+    try {
+      await ensureSupabaseSeeded(sb);
+      const [settingsRes, donorsRes, txRes, appsRes, verRes] = await Promise.all([
+        sb.from('site_settings').select('*').eq('id', 'default').single(),
+        sb.from('donors').select('*'),
+        sb.from('transactions').select('*').order('created_at', { ascending: false }),
+        sb.from('super_apps').select('*').order('updated_at', { ascending: false }),
+        sb.from('app_versions').select('*').order('released_at', { ascending: false }),
+      ]);
 
-    if (settingsRes.error) throw new Error(settingsRes.error.message);
-    if (donorsRes.error) throw new Error(donorsRes.error.message);
-    if (txRes.error) throw new Error(txRes.error.message);
-    if (appsRes.error) throw new Error(appsRes.error.message);
-    if (verRes.error) throw new Error(verRes.error.message);
+      if (settingsRes.error) throw new Error(settingsRes.error.message);
+      if (donorsRes.error) throw new Error(donorsRes.error.message);
+      if (txRes.error) throw new Error(txRes.error.message);
+      if (appsRes.error) throw new Error(appsRes.error.message);
+      if (verRes.error) throw new Error(verRes.error.message);
 
-    const donorMap = new Map<string, DonorRecord>();
-    for (const d of donorsRes.data) {
-      donorMap.set(d.id as string, {
-        id: d.id as string,
-        fullName: d.full_name as string,
-        email: d.email as string,
-        whatsapp: d.whatsapp as string,
-        city: (d.city as string | null) ?? undefined,
-        isAnonymous: Boolean(d.is_anonymous),
-        createdAt: d.created_at as string,
+      const donorMap = new Map<string, DonorRecord>();
+      for (const d of donorsRes.data) {
+        donorMap.set(d.id as string, {
+          id: d.id as string,
+          fullName: d.full_name as string,
+          email: d.email as string,
+          whatsapp: d.whatsapp as string,
+          city: (d.city as string | null) ?? undefined,
+          isAnonymous: Boolean(d.is_anonymous),
+          createdAt: d.created_at as string,
+        });
+      }
+
+      const transactions: DonationTransaction[] = txRes.data.map((row) => {
+        const donor = donorMap.get(row.donor_id as string);
+        const tx: DonationTransaction = {
+          id: row.id as string,
+          receiptCode: row.receipt_code as string,
+          donorId: row.donor_id as string,
+          donorName: donor?.fullName || 'Donatur Trubus Iman',
+          donorEmail: donor?.email || '',
+          donorWhatsapp: donor?.whatsapp || '',
+          isAnonymous: donor?.isAnonymous ?? false,
+          category: row.category as DonationCategory,
+          programId: row.program_id as string,
+          programTitle: row.program_title as string,
+          amountIdr: Number(row.amount_idr),
+          primaryShareIdr: Number(row.primary_share_idr),
+          nazhirOpsIdr: Number(row.nazhir_ops_idr),
+          paymentMethod: row.payment_method as string,
+          prayerNote: (row.prayer_note as string | null) ?? undefined,
+          verificationStatus: row.verification_status as VerificationStatus,
+          verifiedBy: (row.verified_by as string | null) ?? undefined,
+          verifiedAt: (row.verified_at as string | null) ?? undefined,
+          signatureHash: (row.signature_hash as string | null) ?? undefined,
+          createdAt: row.created_at as string,
+          updatedAt: row.updated_at as string,
+        };
+        return includeSensitive ? tx : maskPublicTransaction(tx);
       });
-    }
 
-    const transactions: DonationTransaction[] = txRes.data.map((row) => {
-      const donor = donorMap.get(row.donor_id as string);
-      const tx: DonationTransaction = {
-        id: row.id as string,
-        receiptCode: row.receipt_code as string,
-        donorId: row.donor_id as string,
-        donorName: donor?.fullName || 'Donatur Trubus Iman',
-        donorEmail: donor?.email || '',
-        donorWhatsapp: donor?.whatsapp || '',
-        isAnonymous: donor?.isAnonymous ?? false,
-        category: row.category as DonationCategory,
-        programId: row.program_id as string,
-        programTitle: row.program_title as string,
-        amountIdr: Number(row.amount_idr),
-        primaryShareIdr: Number(row.primary_share_idr),
-        nazhirOpsIdr: Number(row.nazhir_ops_idr),
-        paymentMethod: row.payment_method as string,
-        prayerNote: (row.prayer_note as string | null) ?? undefined,
-        verificationStatus: row.verification_status as VerificationStatus,
-        verifiedBy: (row.verified_by as string | null) ?? undefined,
-        verifiedAt: (row.verified_at as string | null) ?? undefined,
-        signatureHash: (row.signature_hash as string | null) ?? undefined,
-        createdAt: row.created_at as string,
-        updatedAt: row.updated_at as string,
+      const s = settingsRes.data;
+      const settings: SiteSettings = {
+        id: s.id as string,
+        brandName: s.brand_name as string,
+        institutionSubtitle: s.institution_subtitle as string,
+        heroHeadline: s.hero_headline as string,
+        heroSubheadline: s.hero_subheadline as string,
+        heroImageUrl: s.hero_image_url as string,
+        announcementText: s.announcement_text as string,
+        bankName: s.bank_name as string,
+        bankAccountNumber: s.bank_account_number as string,
+        bankAccountHolder: s.bank_account_holder as string,
+        contactWhatsapp: s.contact_whatsapp as string,
+        footerTagline: s.footer_tagline as string,
+        updatedAt: s.updated_at as string,
       };
-      return includeSensitive ? tx : maskPublicTransaction(tx);
-    });
 
-    const s = settingsRes.data;
-    const settings: SiteSettings = {
-      id: s.id as string,
-      brandName: s.brand_name as string,
-      institutionSubtitle: s.institution_subtitle as string,
-      heroHeadline: s.hero_headline as string,
-      heroSubheadline: s.hero_subheadline as string,
-      heroImageUrl: s.hero_image_url as string,
-      announcementText: s.announcement_text as string,
-      bankName: s.bank_name as string,
-      bankAccountNumber: s.bank_account_number as string,
-      bankAccountHolder: s.bank_account_holder as string,
-      contactWhatsapp: s.contact_whatsapp as string,
-      footerTagline: s.footer_tagline as string,
-      updatedAt: s.updated_at as string,
-    };
+      const superApps: SuperAppItem[] = appsRes.data.map((a) => ({
+        id: a.id as string,
+        slug: a.slug as string,
+        name: a.name as string,
+        tagline: a.tagline as string,
+        description: a.description as string,
+        version: a.version as string,
+        packageName: a.package_name as string,
+        apkUrl: a.apk_url as string,
+        fileSizeMb: a.file_size_mb as string,
+        minAndroid: a.min_android as string,
+        downloadCount: Number(a.download_count),
+        isActive: Boolean(a.is_active),
+        updatedAt: a.updated_at as string,
+      }));
 
-    const superApps: SuperAppItem[] = appsRes.data.map((a) => ({
-      id: a.id as string,
-      slug: a.slug as string,
-      name: a.name as string,
-      tagline: a.tagline as string,
-      description: a.description as string,
-      version: a.version as string,
-      packageName: a.package_name as string,
-      apkUrl: a.apk_url as string,
-      fileSizeMb: a.file_size_mb as string,
-      minAndroid: a.min_android as string,
-      downloadCount: Number(a.download_count),
-      isActive: Boolean(a.is_active),
-      updatedAt: a.updated_at as string,
-    }));
+      const versions: AppVersionEntry[] = verRes.data.map((v) => ({
+        id: v.id as string,
+        versionTag: v.version_tag as string,
+        title: v.title as string,
+        changelog: v.changelog as string,
+        environment: v.environment as string,
+        checksum: (v.checksum as string | null) ?? undefined,
+        releasedBy: v.released_by as string,
+        releasedAt: v.released_at as string,
+      }));
 
-    const versions: AppVersionEntry[] = verRes.data.map((v) => ({
-      id: v.id as string,
-      versionTag: v.version_tag as string,
-      title: v.title as string,
-      changelog: v.changelog as string,
-      environment: v.environment as string,
-      checksum: (v.checksum as string | null) ?? undefined,
-      releasedBy: v.released_by as string,
-      releasedAt: v.released_at as string,
-    }));
-
-    const stats = computeStats(transactions, seedPrograms.length);
-    return {
-      settings,
-      programs: seedPrograms,
-      transactions,
-      donorsCount: donorMap.size,
-      superApps,
-      versions,
-      stats,
-    };
+      const stats = computeStats(transactions, seedPrograms.length);
+      return {
+        settings,
+        programs: seedPrograms,
+        transactions,
+        donorsCount: donorMap.size,
+        superApps,
+        versions,
+        stats,
+      };
+    } catch (err) {
+      console.warn('Supabase bootstrap failed (run 001_initial_schema.sql?), using fallback store:', err);
+    }
   }
 
   const db = readLocalDb();
