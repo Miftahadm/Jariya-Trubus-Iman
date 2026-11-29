@@ -1,0 +1,78 @@
+name: Jariya di Trubus Iman — CI/CD Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality_gate:
+    name: Typecheck, Unit Tests & Production Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript Strict Lint
+        run: npm run lint
+
+      - name: Vitest Unit Tests (Sharia Allocation & Receipts)
+        run: npm test
+
+      - name: Production Vite Build
+        run: npm run build
+
+  e2e_verification:
+    name: Playwright Integration Gate
+    needs: quality_gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies & Chromium
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E Flow
+        run: npm run test:e2e
+
+  deploy_production:
+    name: Deploy to Production (Vercel / Railway)
+    needs: e2e_verification
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Deploy via Vercel CLI (when VERCEL_TOKEN configured)
+        if: env.VERCEL_TOKEN != ''
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: npx vercel --prod --token=$VERCEL_TOKEN --yes
+
+      - name: Deploy via Railway Webhook (when RAILWAY_DEPLOY_HOOK configured)
+        if: env.RAILWAY_DEPLOY_HOOK != ''
+        env:
+          RAILWAY_DEPLOY_HOOK: ${{ secrets.RAILWAY_DEPLOY_HOOK }}
+        run: curl -fsS -X POST "$RAILWAY_DEPLOY_HOOK"

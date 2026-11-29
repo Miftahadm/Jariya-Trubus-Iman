@@ -1,0 +1,114 @@
+// Layer 3: Database Schema — Jariya di Trubus Iman (Supabase PostgreSQL + Prisma ORM)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+}
+
+enum DonationCategory {
+  WAQAF
+  INFAQ
+  SHODAQOH
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+model Donor {
+  id           String        @id @default(cuid())
+  fullName     String        @map("full_name")
+  email        String
+  whatsapp     String
+  city         String?
+  isAnonymous  Boolean       @default(false) @map("is_anonymous")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+  transactions Transaction[]
+
+  @@index([email])
+  @@map("donors")
+}
+
+model Transaction {
+  id                 String             @id @default(cuid())
+  receiptCode        String             @unique @map("receipt_code")
+  donorId            String             @map("donor_id")
+  donor              Donor              @relation(fields: [donorId], references: [id], onDelete: Cascade)
+  category           DonationCategory
+  programId          String             @map("program_id")
+  programTitle       String             @map("program_title")
+  amountIdr          Int                @map("amount_idr")
+  primaryShareIdr    Int                @map("primary_share_idr")
+  nazhirOpsIdr       Int                @map("nazhir_ops_idr")
+  paymentMethod      String             @map("payment_method")
+  prayerNote         String?            @map("prayer_note")
+  verificationStatus VerificationStatus @default(PENDING) @map("verification_status")
+  verifiedBy         String?            @map("verified_by")
+  verifiedAt         DateTime?          @map("verified_at")
+  signatureHash      String?            @map("signature_hash")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  @@index([verificationStatus])
+  @@index([category])
+  @@index([createdAt])
+  @@map("transactions")
+}
+
+model SuperApp {
+  id            String   @id @default(cuid())
+  slug          String   @unique
+  name          String
+  tagline       String
+  description   String
+  version       String
+  packageName   String   @map("package_name")
+  apkUrl        String   @map("apk_url")
+  fileSizeMb    String   @map("file_size_mb")
+  minAndroid    String   @map("min_android")
+  downloadCount Int      @default(0) @map("download_count")
+  isActive      Boolean  @default(true) @map("is_active")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("super_apps")
+}
+
+model AppVersion {
+  id           String   @id @default(cuid())
+  versionTag   String   @unique @map("version_tag")
+  title        String
+  changelog    String
+  environment  String   @default("production")
+  checksum     String?
+  releasedBy   String   @default("Tim IT Trubus Iman") @map("released_by")
+  releasedAt   DateTime @default(now()) @map("released_at")
+
+  @@index([releasedAt])
+  @@map("app_versions")
+}
+
+model SiteSetting {
+  id                  String   @id @default("default")
+  brandName           String   @map("brand_name")
+  institutionSubtitle String   @map("institution_subtitle")
+  heroHeadline        String   @map("hero_headline")
+  heroSubheadline     String   @map("hero_subheadline")
+  heroImageUrl        String   @map("hero_image_url")
+  announcementText    String   @map("announcement_text")
+  bankName            String   @map("bank_name")
+  bankAccountNumber   String   @map("bank_account_number")
+  bankAccountHolder   String   @map("bank_account_holder")
+  contactWhatsapp     String   @map("contact_whatsapp")
+  footerTagline       String   @map("footer_tagline")
+  adminPasscodeHash   String?  @map("admin_passcode_hash")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  @@map("site_settings")
+}
