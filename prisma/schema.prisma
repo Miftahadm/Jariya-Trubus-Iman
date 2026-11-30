@@ -94,6 +94,22 @@ model AppVersion {
   @@map("app_versions")
 }
 
+model DonationProgram {
+  id               String           @id @default(cuid())
+  title            String
+  category         DonationCategory
+  summary          String
+  targetIdr        Int              @map("target_idr")
+  collectedBaseIdr Int              @default(0) @map("collected_base_idr")
+  imageUrl         String           @map("image_url")
+  locationLabel    String           @map("location_label")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  @@index([category])
+  @@map("donation_programs")
+}
+
 model SiteSetting {
   id                  String   @id @default("default")
   brandName           String   @map("brand_name")
@@ -107,6 +123,9 @@ model SiteSetting {
   bankAccountHolder   String   @map("bank_account_holder")
   contactWhatsapp     String   @map("contact_whatsapp")
   footerTagline       String   @map("footer_tagline")
+  waqafDescription    String?  @map("waqaf_description")
+  infaqDescription    String?  @map("infaq_description")
+  shodaqohDescription String?  @map("shodaqoh_description")
   adminPasscodeHash   String?  @map("admin_passcode_hash")
   updatedAt           DateTime @updatedAt @map("updated_at")
 

@@ -16,6 +16,7 @@ import {
   createAppVersionAdmin,
   createDonation,
   deleteAppVersionAdmin,
+  deleteProgramAdmin,
   deleteSuperAppAdmin,
   deleteTransactionAdmin,
   findTransactionByReceipt,
@@ -27,6 +28,7 @@ import {
   updateSiteSettingsAdmin,
   updateSuperAppVisibilityAdmin,
   updateTransactionAdmin,
+  upsertProgramAdmin,
   upsertSuperAppAdmin,
 } from './db.ts';
 import {
@@ -421,10 +423,148 @@ export function createApiApp(): Express {
           ...(typeof body.footerTagline === 'string'
             ? { footerTagline: body.footerTagline.trim() }
             : {}),
+          ...(typeof body.waqafDescription === 'string'
+            ? { waqafDescription: body.waqafDescription.trim() }
+            : {}),
+          ...(typeof body.infaqDescription === 'string'
+            ? { infaqDescription: body.infaqDescription.trim() }
+            : {}),
+          ...(typeof body.shodaqohDescription === 'string'
+            ? { shodaqohDescription: body.shodaqohDescription.trim() }
+            : {}),
         });
 
         logAuditEvent('Pengaturan konten & visual (SiteSettings) diperbarui.');
         res.json(updated);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/programs',
+    requireAdminAuth,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const body = req.body as Record<string, unknown>;
+        const title = typeof body.title === 'string' ? body.title.trim() : '';
+        const category = String(body.category || '').toUpperCase() as DonationCategory;
+        const summary = typeof body.summary === 'string' ? body.summary.trim() : '';
+        const locationLabel =
+          typeof body.locationLabel === 'string' ? body.locationLabel.trim() : '';
+        const imageUrl = typeof body.imageUrl === 'string' ? body.imageUrl.trim() : '';
+        const targetIdr = Number(body.targetIdr);
+        const collectedBaseIdr = Number(body.collectedBaseIdr ?? 0);
+
+        if (!title || !summary || !locationLabel) {
+          res.status(400).json({ error: 'Judul, ringkasan, dan lokasi program wajib diisi.' });
+          return;
+        }
+        if (!DONATION_CATEGORIES.includes(category)) {
+          res.status(400).json({ error: 'Kategori akad program tidak valid.' });
+          return;
+        }
+        if (!Number.isFinite(targetIdr) || targetIdr < 100_000) {
+          res.status(400).json({ error: 'Target dana program minimal Rp 100.000.' });
+          return;
+        }
+        if (!Number.isFinite(collectedBaseIdr) || collectedBaseIdr < 0) {
+          res.status(400).json({ error: 'Dana terkumpul awal tidak boleh negatif.' });
+          return;
+        }
+        if (!isSafeMediaOrLinkUrl(imageUrl)) {
+          res.status(400).json({ error: 'URL gambar program harus valid (http/https atau path lokal).' });
+          return;
+        }
+
+        const saved = await upsertProgramAdmin({
+          id: typeof body.id === 'string' && body.id.trim() ? body.id.trim() : undefined,
+          title,
+          category,
+          summary,
+          targetIdr: Math.round(targetIdr),
+          collectedBaseIdr: Math.round(collectedBaseIdr),
+          imageUrl,
+          locationLabel,
+        });
+
+        logAuditEvent(`Program penyaluran "${saved.title}" (${saved.category}) disimpan.`);
+        res.status(201).json(saved);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  app.put(
+    '/api/admin/programs/:id',
+    requireAdminAuth,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const id = String(req.params.id || '').trim();
+        const body = req.body as Record<string, unknown>;
+        const title = typeof body.title === 'string' ? body.title.trim() : '';
+        const category = String(body.category || '').toUpperCase() as DonationCategory;
+        const summary = typeof body.summary === 'string' ? body.summary.trim() : '';
+        const locationLabel =
+          typeof body.locationLabel === 'string' ? body.locationLabel.trim() : '';
+        const imageUrl = typeof body.imageUrl === 'string' ? body.imageUrl.trim() : '';
+        const targetIdr = Number(body.targetIdr);
+        const collectedBaseIdr = Number(body.collectedBaseIdr ?? 0);
+
+        if (!id || !title || !summary || !locationLabel) {
+          res.status(400).json({ error: 'ID, judul, ringkasan, dan lokasi program wajib diisi.' });
+          return;
+        }
+        if (!DONATION_CATEGORIES.includes(category)) {
+          res.status(400).json({ error: 'Kategori akad program tidak valid.' });
+          return;
+        }
+        if (!Number.isFinite(targetIdr) || targetIdr < 100_000) {
+          res.status(400).json({ error: 'Target dana program minimal Rp 100.000.' });
+          return;
+        }
+        if (!Number.isFinite(collectedBaseIdr) || collectedBaseIdr < 0) {
+          res.status(400).json({ error: 'Dana terkumpul awal tidak boleh negatif.' });
+          return;
+        }
+        if (!isSafeMediaOrLinkUrl(imageUrl)) {
+          res.status(400).json({ error: 'URL gambar program harus valid (http/https atau path lokal).' });
+          return;
+        }
+
+        const updated = await upsertProgramAdmin({
+          id,
+          title,
+          category,
+          summary,
+          targetIdr: Math.round(targetIdr),
+          collectedBaseIdr: Math.round(collectedBaseIdr),
+          imageUrl,
+          locationLabel,
+        });
+
+        logAuditEvent(`Program penyaluran "${updated.title}" diperbarui.`);
+        res.json(updated);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  app.delete(
+    '/api/admin/programs/:id',
+    requireAdminAuth,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const deleted = await deleteProgramAdmin(String(req.params.id || ''));
+        if (!deleted) {
+          res.status(404).json({ error: 'Program tidak ditemukan.' });
+          return;
+        }
+        logAuditEvent(`Program penyaluran ID ${String(req.params.id)} dihapus.`);
+        res.json({ deleted: true });
       } catch (err) {
         next(err);
       }

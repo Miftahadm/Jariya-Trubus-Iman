@@ -11,6 +11,8 @@ import {
 import { useMemo, useState } from 'react';
 import { downloadOfficialReceiptPdf, exportTransactionsExcel } from '../lib/exporters.ts';
 import {
+  ALLOCATION_RATIOS,
+  DEFAULT_CATEGORY_DESCRIPTIONS,
   formatDateID,
   formatIDR,
   type DonationCategory,
@@ -242,65 +244,153 @@ export function PublicPortal({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {filteredPrograms.map((program) => {
-            const collected = programTotals.get(program.id) || program.collectedBaseIdr;
-            const pct = Math.min(100, Math.round((collected / program.targetIdr) * 100));
+        {/* Penjelasan Perbedaan Waqaf, Infaq & Shodaqoh (dapat diedit Admin) */}
+        <div className="grid grid-cols-1 md:grid-cols-3 border border-[#E5E0D5] bg-white rounded-xl divide-y md:divide-y-0 md:divide-x divide-[#E5E0D5]">
+          {(
+            [
+              {
+                category: 'WAQAF' as const,
+                title: 'Waqaf',
+                description:
+                  settings.waqafDescription || DEFAULT_CATEGORY_DESCRIPTIONS.WAQAF,
+              },
+              {
+                category: 'INFAQ' as const,
+                title: 'Infaq',
+                description:
+                  settings.infaqDescription || DEFAULT_CATEGORY_DESCRIPTIONS.INFAQ,
+              },
+              {
+                category: 'SHODAQOH' as const,
+                title: 'Shodaqoh',
+                description:
+                  settings.shodaqohDescription || DEFAULT_CATEGORY_DESCRIPTIONS.SHODAQOH,
+              },
+            ] as const
+          ).map((guide) => {
+            const ratio = ALLOCATION_RATIOS[guide.category];
+            const isSelected = programFilter === guide.category;
+            const matchCount = programs.filter((p) => p.category === guide.category).length;
 
             return (
-              <article
-                key={program.id}
-                className="flex flex-col bg-white border border-[#E5E0D5] rounded-xl overflow-hidden"
+              <div
+                key={guide.category}
+                className={`p-5 flex flex-col justify-between gap-3 transition-colors ${
+                  isSelected ? 'bg-[#F7F4EE]' : 'bg-white'
+                }`}
               >
-                <div className="aspect-[4/3] bg-[#EBE6DF] overflow-hidden">
-                  <SafeImage
-                    src={program.imageUrl}
-                    alt={program.title}
-                    className="w-full h-full object-cover"
-                    fallbackLabel={program.title}
-                  />
-                </div>
-                <div className="p-6 flex-1 flex flex-col justify-between space-y-5">
-                  <div className="space-y-2.5">
-                    <div className="flex items-center gap-2 text-xs text-[#6B6E68]">
-                      <span className="font-medium text-[#14532D]">{program.category}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{program.locationLabel}</span>
-                    </div>
-                    <h3 className="font-editorial text-2xl font-semibold text-[#171A18] leading-snug">
-                      {program.title}
+                <div className="space-y-1.5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="font-editorial text-xl font-semibold text-[#171A18]">
+                      {guide.title}
                     </h3>
-                    <p className="text-sm text-[#575A56] leading-relaxed">{program.summary}</p>
+                    <span className="font-mono text-[11px] text-[#6B6E68] tabular-nums whitespace-nowrap">
+                      {Math.round(ratio.primaryRate * 1000) / 10}% Pokok ·{' '}
+                      {Math.round(ratio.opsRate * 1000) / 10}% Kelola
+                    </span>
                   </div>
-
-                  <div className="space-y-3 pt-2">
-                    <div className="h-1.5 w-full bg-[#EFEAE0] rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-[#14532D] rounded-full"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                    <div className="flex items-baseline justify-between text-xs">
-                      <span className="font-mono font-semibold text-[#171A18] tabular-nums">
-                        {formatIDR(collected)}
-                      </span>
-                      <span className="text-[#6B6E68] font-mono tabular-nums">
-                        Target {formatIDR(program.targetIdr)} ({pct}%)
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onOpenDonate(program)}
-                      className="w-full py-2.5 px-4 text-sm font-medium bg-[#14532D] text-white rounded-lg hover:bg-[#114425] transition-colors whitespace-nowrap"
-                    >
-                      Salurkan Dana
-                    </button>
-                  </div>
+                  <p className="text-xs text-[#4A4D48] leading-relaxed">{guide.description}</p>
                 </div>
-              </article>
+
+                <div className="flex items-center justify-between pt-1 text-xs">
+                  <span className="text-[#6B6E68] font-mono tabular-nums">
+                    {matchCount} program tersedia
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setProgramFilter(isSelected ? 'ALL' : guide.category)
+                    }
+                    className={`font-medium transition-colors whitespace-nowrap ${
+                      isSelected
+                        ? 'text-[#14532D] underline underline-offset-4'
+                        : 'text-[#14532D] hover:underline underline-offset-4'
+                    }`}
+                  >
+                    {isSelected ? 'Tampilkan Semua' : `Pilih Program ${guide.title}`}
+                  </button>
+                </div>
+              </div>
             );
           })}
         </div>
+
+        {filteredPrograms.length === 0 ? (
+          <div className="bg-white border border-[#E5E0D5] rounded-xl p-8 text-center space-y-3">
+            <p className="text-sm text-[#575A56]">
+              Belum ada program penyaluran untuk kategori {programFilter}.
+            </p>
+            {programFilter !== 'ALL' && (
+              <button
+                type="button"
+                onClick={() => setProgramFilter('ALL')}
+                className="px-4 py-2 text-xs font-medium border border-[#D6CEBE] bg-[#FBF9F5] text-[#171A18] rounded-lg hover:bg-[#F2EFE9]"
+              >
+                Tampilkan Semua Program
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {filteredPrograms.map((program) => {
+              const collected = programTotals.get(program.id) || program.collectedBaseIdr;
+              const pct = Math.min(100, Math.round((collected / program.targetIdr) * 100));
+
+              return (
+                <article
+                  key={program.id}
+                  className="flex flex-col bg-white border border-[#E5E0D5] rounded-xl overflow-hidden"
+                >
+                  <div className="aspect-[4/3] bg-[#EBE6DF] overflow-hidden">
+                    <SafeImage
+                      src={program.imageUrl}
+                      alt={program.title}
+                      className="w-full h-full object-cover"
+                      fallbackLabel={program.title}
+                    />
+                  </div>
+                  <div className="p-6 flex-1 flex flex-col justify-between space-y-5">
+                    <div className="space-y-2.5">
+                      <div className="flex items-center gap-2 text-xs text-[#6B6E68]">
+                        <span className="font-medium text-[#14532D]">{program.category}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{program.locationLabel}</span>
+                      </div>
+                      <h3 className="font-editorial text-2xl font-semibold text-[#171A18] leading-snug">
+                        {program.title}
+                      </h3>
+                      <p className="text-sm text-[#575A56] leading-relaxed">{program.summary}</p>
+                    </div>
+
+                    <div className="space-y-3 pt-2">
+                      <div className="h-1.5 w-full bg-[#EFEAE0] rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-[#14532D] rounded-full"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <div className="flex items-baseline justify-between text-xs">
+                        <span className="font-mono font-semibold text-[#171A18] tabular-nums">
+                          {formatIDR(collected)}
+                        </span>
+                        <span className="text-[#6B6E68] font-mono tabular-nums">
+                          Target {formatIDR(program.targetIdr)} ({pct}%)
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onOpenDonate(program)}
+                        className="w-full py-2.5 px-4 text-sm font-medium bg-[#14532D] text-white rounded-lg hover:bg-[#114425] transition-colors whitespace-nowrap"
+                      >
+                        Salurkan Dana
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Transparansi Publik & Unduh Kuitansi PDF/Excel */}

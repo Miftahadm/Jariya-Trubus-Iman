@@ -85,6 +85,9 @@ export interface SiteSettings {
   bankAccountHolder: string;
   contactWhatsapp: string;
   footerTagline: string;
+  waqafDescription: string;
+  infaqDescription: string;
+  shodaqohDescription: string;
   updatedAt: string;
 }
 

@@ -8,6 +8,7 @@ import {
   FileSpreadsheet,
   Lock,
   LogOut,
+  Pencil,
   Plus,
   Save,
   Share2,
@@ -16,11 +17,20 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { downloadOfficialReceiptPdf, exportTransactionsExcel } from '../lib/exporters.ts';
-import { formatDateID, formatIDR, type VerificationStatus } from '../lib/philanthropy.ts';
+import {
+  DEFAULT_CATEGORY_DESCRIPTIONS,
+  DONATION_CATEGORIES,
+  formatDateID,
+  formatIDR,
+  type DonationCategory,
+  type VerificationStatus,
+} from '../lib/philanthropy.ts';
 import { BrandLogo } from './BrandLogo.tsx';
+import { SafeImage } from './SafeImage.tsx';
 import type {
   AppVersionEntry,
   BootstrapPayload,
+  DonationProgram,
   DonationTransaction,
   MonitoringOverview,
   SiteSettings,
@@ -45,6 +55,10 @@ const HERO_IMAGE_PRESETS = [
   {
     label: 'Perpustakaan & Tahfidz Santri',
     url: '/src/assets/images/program_beasiswa_santri_1795944737994.jpg',
+  },
+  {
+    label: 'Ekosistem & Fasilitas Digital',
+    url: '/src/assets/images/superapp_pesantren_showcase_1795944736675.jpg',
   },
 ];
 
@@ -81,6 +95,19 @@ export function AdminDashboard({
   const [newAppUrl, setNewAppUrl] = useState('/api/superapps/custom-apk/package.apk');
   const [newAppSize, setNewAppSize] = useState('19.5 MB');
   const [newAppActive, setNewAppActive] = useState(true);
+
+  // Program CRUD state
+  const [editingProgramId, setEditingProgramId] = useState<string | null>(null);
+  const [progTitle, setProgTitle] = useState('');
+  const [progCategory, setProgCategory] = useState<DonationCategory>('WAQAF');
+  const [progLocation, setProgLocation] = useState('Kompleks Utama Trubus Iman');
+  const [progTargetIdr, setProgTargetIdr] = useState('250000000');
+  const [progCollectedBaseIdr, setProgCollectedBaseIdr] = useState('0');
+  const [progImageUrl, setProgImageUrl] = useState(
+    '/src/assets/images/program_masjid_waqaf_1795944737275.jpg'
+  );
+  const [progSummary, setProgSummary] = useState('');
+  const [progSaving, setProgSaving] = useState(false);
 
   // Version release form state
   const [verTag, setVerTag] = useState('');
@@ -191,6 +218,90 @@ export function AdminDashboard({
       showToast('Pengaturan konten & visual aplikasi berhasil disimpan.');
       await loadOverview();
       await onDataUpdated();
+    }
+  };
+
+  const resetProgramForm = () => {
+    setEditingProgramId(null);
+    setProgTitle('');
+    setProgCategory('WAQAF');
+    setProgLocation('Kompleks Utama Trubus Iman');
+    setProgTargetIdr('250000000');
+    setProgCollectedBaseIdr('0');
+    setProgImageUrl('/src/assets/images/program_masjid_waqaf_1795944737275.jpg');
+    setProgSummary('');
+  };
+
+  const handleStartEditProgram = (program: DonationProgram) => {
+    setEditingProgramId(program.id);
+    setProgTitle(program.title);
+    setProgCategory(program.category);
+    setProgLocation(program.locationLabel);
+    setProgTargetIdr(String(program.targetIdr));
+    setProgCollectedBaseIdr(String(program.collectedBaseIdr));
+    setProgImageUrl(program.imageUrl);
+    setProgSummary(program.summary);
+  };
+
+  const handleSaveProgram = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!adminToken || progSaving) return;
+    setProgSaving(true);
+    try {
+      const endpoint = editingProgramId
+        ? `/api/admin/programs/${editingProgramId}`
+        : '/api/admin/programs';
+      const method = editingProgramId ? 'PUT' : 'POST';
+      const res = await fetch(endpoint, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          title: progTitle,
+          category: progCategory,
+          locationLabel: progLocation,
+          targetIdr: Number.parseInt(progTargetIdr.replace(/\D/g, ''), 10) || 0,
+          collectedBaseIdr: Number.parseInt(progCollectedBaseIdr.replace(/\D/g, ''), 10) || 0,
+          imageUrl: progImageUrl,
+          summary: progSummary,
+        }),
+      });
+      const payload = (await res.json()) as { error?: string };
+      if (res.ok) {
+        showToast(
+          editingProgramId
+            ? 'Program penyaluran berhasil diperbarui.'
+            : 'Program penyaluran baru berhasil ditambahkan.'
+        );
+        resetProgramForm();
+        await loadOverview();
+        await onDataUpdated();
+      } else {
+        showToast(payload.error || 'Gagal menyimpan program.');
+      }
+    } finally {
+      setProgSaving(false);
+    }
+  };
+
+  const handleDeleteProgram = async (program: DonationProgram) => {
+    if (!adminToken) return;
+    const res = await fetch(`/api/admin/programs/${program.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    if (res.ok) {
+      if (editingProgramId === program.id) {
+        resetProgramForm();
+      }
+      showToast(`Program "${program.title}" dihapus.`);
+      await loadOverview();
+      await onDataUpdated();
+    } else {
+      const payload = (await res.json()) as { error?: string };
+      showToast(payload.error || 'Gagal menghapus program.');
     }
   };
 
@@ -468,6 +579,12 @@ export function AdminDashboard({
             className="px-4 py-2 text-xs font-semibold rounded-md text-[#575A56] data-[state=active]:bg-white data-[state=active]:text-[#14532D] data-[state=active]:shadow-xs transition-colors whitespace-nowrap"
           >
             Verifikasi Donasi &amp; Kuitansi
+          </Tabs.Trigger>
+          <Tabs.Trigger
+            value="programs"
+            className="px-4 py-2 text-xs font-semibold rounded-md text-[#575A56] data-[state=active]:bg-white data-[state=active]:text-[#14532D] data-[state=active]:shadow-xs transition-colors whitespace-nowrap"
+          >
+            Kelola Program
           </Tabs.Trigger>
           <Tabs.Trigger
             value="settings"
@@ -805,6 +922,77 @@ export function AdminDashboard({
                   className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#FBF9F5] border border-[#D6CEBE] rounded-lg"
                 />
               </div>
+
+              <div className="md:col-span-2 pt-4 border-t border-[#EFEAE0] space-y-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-[#171A18]">
+                    Penjelasan Pilihan Penyaluran Jariya (Waqaf, Infaq &amp; Shodaqoh)
+                  </h3>
+                  <p className="text-xs text-[#575A56] mt-0.5">
+                    Deskripsi singkat perbedaan akad yang tampil di bagian Pilihan Penyaluran Jariya agar donatur mudah memilih program.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-[#575A56] mb-1.5">
+                      Deskripsi Waqaf
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={
+                        editingSettings.waqafDescription ??
+                        DEFAULT_CATEGORY_DESCRIPTIONS.WAQAF
+                      }
+                      onChange={(e) =>
+                        setEditingSettings({
+                          ...editingSettings,
+                          waqafDescription: e.target.value,
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs bg-[#FBF9F5] border border-[#D6CEBE] rounded-lg leading-relaxed"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#575A56] mb-1.5">
+                      Deskripsi Infaq
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={
+                        editingSettings.infaqDescription ??
+                        DEFAULT_CATEGORY_DESCRIPTIONS.INFAQ
+                      }
+                      onChange={(e) =>
+                        setEditingSettings({
+                          ...editingSettings,
+                          infaqDescription: e.target.value,
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs bg-[#FBF9F5] border border-[#D6CEBE] rounded-lg leading-relaxed"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#575A56] mb-1.5">
+                      Deskripsi Shodaqoh
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={
+                        editingSettings.shodaqohDescription ??
+                        DEFAULT_CATEGORY_DESCRIPTIONS.SHODAQOH
+                      }
+                      onChange={(e) =>
+                        setEditingSettings({
+                          ...editingSettings,
+                          shodaqohDescription: e.target.value,
+                        })
+                      }
+                      className="w-full px-3 py-2 text-xs bg-[#FBF9F5] border border-[#D6CEBE] rounded-lg leading-relaxed"
+                    />
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div className="flex justify-end pt-4 border-t border-[#E5E0D5]">
@@ -817,6 +1005,236 @@ export function AdminDashboard({
               </button>
             </div>
           </form>
+        </Tabs.Content>
+
+        {/* Tab: Kelola Program Penyaluran */}
+        <Tabs.Content value="programs" className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={handleSaveProgram}
+            className="lg:col-span-5 bg-white border border-[#E5E0D5] rounded-xl p-6 space-y-4 h-fit"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-editorial text-2xl font-semibold text-[#171A18]">
+                {editingProgramId ? 'Edit Program Penyaluran' : 'Tambah Program Baru'}
+              </h2>
+              {editingProgramId && (
+                <button
+                  type="button"
+                  onClick={resetProgramForm}
+                  className="text-xs font-medium text-[#575A56] hover:text-[#171A18] underline underline-offset-4 whitespace-nowrap"
+                >
+                  Batal Edit
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-3 text-sm">
+              <div>
+                <label className="block text-xs font-medium text-[#575A56] mb-1">
+                  Judul Program
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="mis. Waqaf Sumur Bor & Sanitasi Asrama"
+                  value={progTitle}
+                  onChange={(e) => setProgTitle(e.target.value)}
+                  className="w-full px-3 py-2 bg-[#FBF9F5] border border-[#D6CEBE] rounded-lg"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#575A56] mb-1">
+                    Kategori Akad
+                  </label>
+                  <select
+                    value={progCategory}
+                    onChange={(e) => setProgCategory(e.target.value as DonationCategory)}
+                    className="w-full px-3 py-2 bg-[#FBF9F5] border border-[#D6CEBE] rounded-lg"
+                  >
+                    {DONATION_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#575A56] mb-1">
+                    Lokasi / Unit
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Kompleks Putra"
+                    value={progLocation}
+                    onChange={(e) => setProgLocation(e.target.value)}
+                    className="w-full px-3 py-2 bg-[#FBF9F5] border border-[#D6CEBE] rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#575A56] mb-1">
+                    Target Dana (IDR)
+                  </label>
+                  <input
+                    type="number"
+                    min={100000}
+                    step={50000}
+                    required
+                    value={progTargetIdr}
+                    onChange={(e) => setProgTargetIdr(e.target.value)}
+                    className="w-full px-3 py-2 font-mono tabular-nums bg-[#FBF9F5] border border-[#D6CEBE] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#575A56] mb-1">
+                    Dana Awal Terkumpul (IDR)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={50000}
+                    required
+                    value={progCollectedBaseIdr}
+                    onChange={(e) => setProgCollectedBaseIdr(e.target.value)}
+                    className="w-full px-3 py-2 font-mono tabular-nums bg-[#FBF9F5] border border-[#D6CEBE] rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#575A56] mb-1">
+                  Pilih Gambar Preset atau URL Gambar
+                </label>
+                <select
+                  value={
+                    HERO_IMAGE_PRESETS.some((p) => p.url === progImageUrl) ? progImageUrl : ''
+                  }
+                  onChange={(e) => {
+                    if (e.target.value) setProgImageUrl(e.target.value);
+                  }}
+                  className="w-full px-3 py-2 text-xs bg-[#FBF9F5] border border-[#D6CEBE] rounded-lg mb-2"
+                >
+                  <option value="">-- Gunakan URL Kustom di bawah --</option>
+                  {HERO_IMAGE_PRESETS.map((preset) => (
+                    <option key={preset.url} value={preset.url}>
+                      {preset.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  required
+                  placeholder="https://... atau /src/assets/images/..."
+                  value={progImageUrl}
+                  onChange={(e) => setProgImageUrl(e.target.value)}
+                  className="w-full px-3 py-2 font-mono text-xs bg-[#FBF9F5] border border-[#D6CEBE] rounded-lg"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#575A56] mb-1">
+                  Ringkasan Program
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  placeholder="Penjelasan singkat tujuan dan manfaat penyaluran dana..."
+                  value={progSummary}
+                  onChange={(e) => setProgSummary(e.target.value)}
+                  className="w-full px-3 py-2 bg-[#FBF9F5] border border-[#D6CEBE] rounded-lg"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={progSaving}
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold bg-[#14532D] text-white rounded-lg hover:bg-[#114425] transition-colors disabled:opacity-50"
+            >
+              {editingProgramId ? <Save className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+              {progSaving
+                ? 'Menyimpan...'
+                : editingProgramId
+                  ? 'Simpan Perubahan Program'
+                  : 'Tambah Program'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 space-y-3">
+            <div className="flex items-center justify-between px-1 text-xs text-[#575A56]">
+              <span>Daftar Program Pilihan Penyaluran Jariya</span>
+              <span className="font-mono tabular-nums">
+                {overview.programs.length} program aktif
+              </span>
+            </div>
+
+            {overview.programs.length === 0 ? (
+              <div className="bg-white border border-[#E5E0D5] rounded-xl p-8 text-center text-sm text-[#575A56]">
+                Belum ada program penyaluran. Tambahkan program baru melalui formulir di samping.
+              </div>
+            ) : (
+              overview.programs.map((program) => (
+                <div
+                  key={program.id}
+                  className={`bg-white border rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors ${
+                    editingProgramId === program.id
+                      ? 'border-[#14532D] bg-[#F7F4EE]'
+                      : 'border-[#E5E0D5]'
+                  }`}
+                >
+                  <div className="flex items-start gap-3.5">
+                    <div className="w-20 h-16 rounded-lg overflow-hidden bg-[#EBE6DF] shrink-0 border border-[#E5E0D5]">
+                      <SafeImage
+                        src={program.imageUrl}
+                        alt={program.title}
+                        className="w-full h-full object-cover"
+                        fallbackLabel={program.category}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B6E68]">
+                        <span className="font-semibold text-[#14532D]">{program.category}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{program.locationLabel}</span>
+                      </div>
+                      <div className="font-semibold text-[#171A18] leading-snug">
+                        {program.title}
+                      </div>
+                      <div className="text-xs text-[#575A56] line-clamp-2">{program.summary}</div>
+                      <div className="text-xs font-mono text-[#171A18] tabular-nums pt-0.5">
+                        Basis: {formatIDR(program.collectedBaseIdr)} · Target:{' '}
+                        {formatIDR(program.targetIdr)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                    <button
+                      type="button"
+                      onClick={() => handleStartEditProgram(program)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#D6CEBE] bg-[#FBF9F5] text-[#171A18] rounded-md hover:bg-[#F2EFE9] whitespace-nowrap"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteProgram(program)}
+                      className="p-1.5 text-[#6B6E68] hover:text-[#991B1B]"
+                      aria-label={`Hapus ${program.title}`}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
         </Tabs.Content>
 
         {/* Tab 3: SuperApp & Share APK */}

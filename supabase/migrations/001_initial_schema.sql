@@ -82,6 +82,21 @@ CREATE TABLE IF NOT EXISTS app_versions (
 
 CREATE INDEX IF NOT EXISTS idx_app_versions_released_at ON app_versions (released_at DESC);
 
+CREATE TABLE IF NOT EXISTS donation_programs (
+  id TEXT PRIMARY KEY DEFAULT encode(gen_random_bytes(6), 'hex'),
+  title TEXT NOT NULL,
+  category donation_category NOT NULL,
+  summary TEXT NOT NULL,
+  target_idr INTEGER NOT NULL CHECK (target_idr > 0),
+  collected_base_idr INTEGER NOT NULL DEFAULT 0,
+  image_url TEXT NOT NULL,
+  location_label TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_donation_programs_category ON donation_programs (category);
+
 CREATE TABLE IF NOT EXISTS site_settings (
   id TEXT PRIMARY KEY DEFAULT 'default',
   brand_name TEXT NOT NULL,
@@ -95,6 +110,9 @@ CREATE TABLE IF NOT EXISTS site_settings (
   bank_account_holder TEXT NOT NULL,
   contact_whatsapp TEXT NOT NULL,
   footer_tagline TEXT NOT NULL,
+  waqaf_description TEXT,
+  infaq_description TEXT,
+  shodaqoh_description TEXT,
   admin_passcode_hash TEXT,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -104,4 +122,5 @@ ALTER TABLE donors ENABLE ROW LEVEL SECURITY;
 ALTER TABLE transactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE super_apps ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_versions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE donation_programs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE site_settings ENABLE ROW LEVEL SECURITY;

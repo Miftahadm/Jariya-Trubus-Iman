@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   calculateFundAllocation,
+  DEFAULT_CATEGORY_DESCRIPTIONS,
   generateReceiptCode,
   type DonationCategory,
   type VerificationStatus,
@@ -67,6 +68,9 @@ function createSeedDatabase(): PersistedDatabase {
       contactWhatsapp: '+62 811-540-2011',
       footerTagline:
         'Dikelola oleh Lazis & Nazhir Resmi Pondok Pesantren Trubus Iman dengan standar pelaporan amanah dan audit berkala.',
+      waqafDescription: DEFAULT_CATEGORY_DESCRIPTIONS.WAQAF,
+      infaqDescription: DEFAULT_CATEGORY_DESCRIPTIONS.INFAQ,
+      shodaqohDescription: DEFAULT_CATEGORY_DESCRIPTIONS.SHODAQOH,
       adminPasscodeHash: null,
       updatedAt: now,
     },
@@ -367,6 +371,9 @@ function readLocalDb(): PersistedDatabase {
     }
     const raw = fs.readFileSync(DATA_FILE, 'utf8');
     const parsed = JSON.parse(raw) as PersistedDatabase;
+    parsed.settings.waqafDescription ||= DEFAULT_CATEGORY_DESCRIPTIONS.WAQAF;
+    parsed.settings.infaqDescription ||= DEFAULT_CATEGORY_DESCRIPTIONS.INFAQ;
+    parsed.settings.shodaqohDescription ||= DEFAULT_CATEGORY_DESCRIPTIONS.SHODAQOH;
     global._jariyaMemoryDb = parsed;
     return parsed;
   } catch (err) {
@@ -404,7 +411,7 @@ async function ensureSupabaseSeeded(sb: SupabaseClient): Promise<void> {
   if (existingSettings) return;
 
   const seed = createSeedDatabase();
-  await sb.from('site_settings').upsert({
+  const baseSettingsRow = {
     id: seed.settings.id,
     brand_name: seed.settings.brandName,
     institution_subtitle: seed.settings.institutionSubtitle,
@@ -418,7 +425,36 @@ async function ensureSupabaseSeeded(sb: SupabaseClient): Promise<void> {
     contact_whatsapp: seed.settings.contactWhatsapp,
     footer_tagline: seed.settings.footerTagline,
     admin_passcode_hash: seed.settings.adminPasscodeHash,
+  };
+  const { error: seedSettingsErr } = await sb.from('site_settings').upsert({
+    ...baseSettingsRow,
+    waqaf_description: seed.settings.waqafDescription,
+    infaq_description: seed.settings.infaqDescription,
+    shodaqoh_description: seed.settings.shodaqohDescription,
   });
+  if (seedSettingsErr) {
+    await sb.from('site_settings').upsert(baseSettingsRow);
+  }
+
+  // Seed donation_programs jika tabel sudah tersedia
+  const { data: existingProg, error: progCheckErr } = await sb
+    .from('donation_programs')
+    .select('id')
+    .limit(1);
+  if (!progCheckErr && (!existingProg || existingProg.length === 0)) {
+    for (const prog of seed.programs) {
+      await sb.from('donation_programs').upsert({
+        id: prog.id,
+        title: prog.title,
+        category: prog.category,
+        summary: prog.summary,
+        target_idr: prog.targetIdr,
+        collected_base_idr: prog.collectedBaseIdr,
+        image_url: prog.imageUrl,
+        location_label: prog.locationLabel,
+      });
+    }
+  }
 
   for (const donor of seed.donors) {
     await sb.from('donors').upsert({
@@ -540,18 +576,19 @@ function maskPublicTransaction(tx: DonationTransaction): DonationTransaction {
 }
 
 export async function getBootstrapData(includeSensitive = false): Promise<BootstrapPayload> {
-  const seedPrograms = createSeedDatabase().programs;
+  const localDbFallback = readLocalDb();
   const sb = getSupabaseClient();
 
   if (sb) {
     try {
       await ensureSupabaseSeeded(sb);
-      const [settingsRes, donorsRes, txRes, appsRes, verRes] = await Promise.all([
+      const [settingsRes, donorsRes, txRes, appsRes, verRes, progRes] = await Promise.all([
         sb.from('site_settings').select('*').eq('id', 'default').single(),
         sb.from('donors').select('*'),
         sb.from('transactions').select('*').order('created_at', { ascending: false }),
         sb.from('super_apps').select('*').order('updated_at', { ascending: false }),
         sb.from('app_versions').select('*').order('released_at', { ascending: false }),
+        sb.from('donation_programs').select('*').order('created_at', { ascending: true }),
       ]);
 
       if (settingsRes.error) throw new Error(settingsRes.error.message);
@@ -559,6 +596,38 @@ export async function getBootstrapData(includeSensitive = false): Promise<Bootst
       if (txRes.error) throw new Error(txRes.error.message);
       if (appsRes.error) throw new Error(appsRes.error.message);
       if (verRes.error) throw new Error(verRes.error.message);
+
+      let programs: DonationProgram[] = localDbFallback.programs;
+      if (!progRes.error && progRes.data) {
+        if (progRes.data.length === 0) {
+          // Ensure default programs exist if table was freshly created after site_settings
+          const seedPrograms = createSeedDatabase().programs;
+          for (const prog of seedPrograms) {
+            await sb.from('donation_programs').upsert({
+              id: prog.id,
+              title: prog.title,
+              category: prog.category,
+              summary: prog.summary,
+              target_idr: prog.targetIdr,
+              collected_base_idr: prog.collectedBaseIdr,
+              image_url: prog.imageUrl,
+              location_label: prog.locationLabel,
+            });
+          }
+          programs = seedPrograms;
+        } else {
+          programs = progRes.data.map((p) => ({
+            id: p.id as string,
+            title: p.title as string,
+            category: p.category as DonationCategory,
+            summary: p.summary as string,
+            targetIdr: Number(p.target_idr),
+            collectedBaseIdr: Number(p.collected_base_idr),
+            imageUrl: p.image_url as string,
+            locationLabel: p.location_label as string,
+          }));
+        }
+      }
 
       const donorMap = new Map<string, DonorRecord>();
       for (const d of donorsRes.data) {
@@ -615,6 +684,18 @@ export async function getBootstrapData(includeSensitive = false): Promise<Bootst
         bankAccountHolder: s.bank_account_holder as string,
         contactWhatsapp: s.contact_whatsapp as string,
         footerTagline: s.footer_tagline as string,
+        waqafDescription:
+          (s.waqaf_description as string | null) ||
+          localDbFallback.settings.waqafDescription ||
+          DEFAULT_CATEGORY_DESCRIPTIONS.WAQAF,
+        infaqDescription:
+          (s.infaq_description as string | null) ||
+          localDbFallback.settings.infaqDescription ||
+          DEFAULT_CATEGORY_DESCRIPTIONS.INFAQ,
+        shodaqohDescription:
+          (s.shodaqoh_description as string | null) ||
+          localDbFallback.settings.shodaqohDescription ||
+          DEFAULT_CATEGORY_DESCRIPTIONS.SHODAQOH,
         updatedAt: s.updated_at as string,
       };
 
@@ -645,10 +726,10 @@ export async function getBootstrapData(includeSensitive = false): Promise<Bootst
         releasedAt: v.released_at as string,
       }));
 
-      const stats = computeStats(transactions, seedPrograms.length);
+      const stats = computeStats(transactions, programs.length);
       return {
         settings,
-        programs: seedPrograms,
+        programs,
         transactions,
         donorsCount: donorMap.size,
         superApps,
@@ -722,10 +803,31 @@ export async function createDonation(input: CreateDonationInput): Promise<Donati
   const donorId = `dnr-${crypto.randomBytes(5).toString('hex')}`;
   const txId = `tx-${crypto.randomBytes(5).toString('hex')}`;
   const sb = getSupabaseClient();
+  const localDb = readLocalDb();
+  let availablePrograms = localDb.programs;
 
-  const localPrograms = createSeedDatabase().programs;
+  if (sb) {
+    const { data: progRows, error: progErr } = await sb
+      .from('donation_programs')
+      .select('*');
+    if (!progErr && progRows && progRows.length > 0) {
+      availablePrograms = progRows.map((p) => ({
+        id: p.id as string,
+        title: p.title as string,
+        category: p.category as DonationCategory,
+        summary: p.summary as string,
+        targetIdr: Number(p.target_idr),
+        collectedBaseIdr: Number(p.collected_base_idr),
+        imageUrl: p.image_url as string,
+        locationLabel: p.location_label as string,
+      }));
+    }
+  }
+
   const program =
-    localPrograms.find((p) => p.id === input.programId) || localPrograms[0];
+    availablePrograms.find((p) => p.id === input.programId) ||
+    availablePrograms[0] ||
+    createSeedDatabase().programs[0];
 
   if (sb) {
     await ensureSupabaseSeeded(sb);
@@ -951,58 +1053,144 @@ export async function updateSiteSettingsAdmin(
   const now = new Date().toISOString();
   const sb = getSupabaseClient();
 
-  if (sb) {
-    await ensureSupabaseSeeded(sb);
-    const { error } = await sb
-      .from('site_settings')
-      .update({
-        ...(patch.brandName !== undefined ? { brand_name: patch.brandName } : {}),
-        ...(patch.institutionSubtitle !== undefined
-          ? { institution_subtitle: patch.institutionSubtitle }
-          : {}),
-        ...(patch.heroHeadline !== undefined
-          ? { hero_headline: patch.heroHeadline }
-          : {}),
-        ...(patch.heroSubheadline !== undefined
-          ? { hero_subheadline: patch.heroSubheadline }
-          : {}),
-        ...(patch.heroImageUrl !== undefined
-          ? { hero_image_url: patch.heroImageUrl }
-          : {}),
-        ...(patch.announcementText !== undefined
-          ? { announcement_text: patch.announcementText }
-          : {}),
-        ...(patch.bankName !== undefined ? { bank_name: patch.bankName } : {}),
-        ...(patch.bankAccountNumber !== undefined
-          ? { bank_account_number: patch.bankAccountNumber }
-          : {}),
-        ...(patch.bankAccountHolder !== undefined
-          ? { bank_account_holder: patch.bankAccountHolder }
-          : {}),
-        ...(patch.contactWhatsapp !== undefined
-          ? { contact_whatsapp: patch.contactWhatsapp }
-          : {}),
-        ...(patch.footerTagline !== undefined
-          ? { footer_tagline: patch.footerTagline }
-          : {}),
-        updated_at: now,
-      })
-      .eq('id', 'default');
-
-    if (error) throw new Error(error.message);
-    const full = await getBootstrapData(true);
-    return full.settings;
-  }
-
-  const db = readLocalDb();
-  db.settings = {
-    ...db.settings,
+  // Selalu simpan ke fallback store juga agar kolom deskripsi Syariah tetap bertahan meski migrasi 002 belum dijalankan
+  const localDb = readLocalDb();
+  localDb.settings = {
+    ...localDb.settings,
     ...patch,
     id: 'default',
     updatedAt: now,
   };
+  writeLocalDb(localDb);
+
+  if (sb) {
+    await ensureSupabaseSeeded(sb);
+    const corePayload = {
+      ...(patch.brandName !== undefined ? { brand_name: patch.brandName } : {}),
+      ...(patch.institutionSubtitle !== undefined
+        ? { institution_subtitle: patch.institutionSubtitle }
+        : {}),
+      ...(patch.heroHeadline !== undefined ? { hero_headline: patch.heroHeadline } : {}),
+      ...(patch.heroSubheadline !== undefined
+        ? { hero_subheadline: patch.heroSubheadline }
+        : {}),
+      ...(patch.heroImageUrl !== undefined ? { hero_image_url: patch.heroImageUrl } : {}),
+      ...(patch.announcementText !== undefined
+        ? { announcement_text: patch.announcementText }
+        : {}),
+      ...(patch.bankName !== undefined ? { bank_name: patch.bankName } : {}),
+      ...(patch.bankAccountNumber !== undefined
+        ? { bank_account_number: patch.bankAccountNumber }
+        : {}),
+      ...(patch.bankAccountHolder !== undefined
+        ? { bank_account_holder: patch.bankAccountHolder }
+        : {}),
+      ...(patch.contactWhatsapp !== undefined
+        ? { contact_whatsapp: patch.contactWhatsapp }
+        : {}),
+      ...(patch.footerTagline !== undefined ? { footer_tagline: patch.footerTagline } : {}),
+      updated_at: now,
+    };
+
+    const extendedPayload = {
+      ...corePayload,
+      ...(patch.waqafDescription !== undefined
+        ? { waqaf_description: patch.waqafDescription }
+        : {}),
+      ...(patch.infaqDescription !== undefined
+        ? { infaq_description: patch.infaqDescription }
+        : {}),
+      ...(patch.shodaqohDescription !== undefined
+        ? { shodaqoh_description: patch.shodaqohDescription }
+        : {}),
+    };
+
+    const { error } = await sb
+      .from('site_settings')
+      .update(extendedPayload)
+      .eq('id', 'default');
+
+    if (error) {
+      // Fallback bila kolom waqaf_description/infaq_description/shodaqoh_description belum dimigrasi di Supabase
+      const { error: coreErr } = await sb
+        .from('site_settings')
+        .update(corePayload)
+        .eq('id', 'default');
+      if (coreErr) throw new Error(coreErr.message);
+    }
+
+    const full = await getBootstrapData(true);
+    return full.settings;
+  }
+
+  return stripSettingsSecret(localDb.settings);
+}
+
+export async function upsertProgramAdmin(
+  input: Omit<DonationProgram, 'id'> & { id?: string }
+): Promise<DonationProgram> {
+  const now = new Date().toISOString();
+  const id = input.id?.trim() || `prog-${crypto.randomBytes(4).toString('hex')}`;
+  const program: DonationProgram = {
+    id,
+    title: input.title,
+    category: input.category,
+    summary: input.summary,
+    targetIdr: input.targetIdr,
+    collectedBaseIdr: input.collectedBaseIdr,
+    imageUrl: input.imageUrl,
+    locationLabel: input.locationLabel,
+  };
+
+  const sb = getSupabaseClient();
+  if (sb) {
+    const { error } = await sb.from('donation_programs').upsert({
+      id: program.id,
+      title: program.title,
+      category: program.category,
+      summary: program.summary,
+      target_idr: program.targetIdr,
+      collected_base_idr: program.collectedBaseIdr,
+      image_url: program.imageUrl,
+      location_label: program.locationLabel,
+      updated_at: now,
+    });
+    if (!error) {
+      return program;
+    }
+    console.warn('Supabase donation_programs upsert fallback to local store:', error.message);
+  }
+
+  const db = readLocalDb();
+  const idx = db.programs.findIndex((p) => p.id === id);
+  if (idx >= 0) {
+    db.programs[idx] = program;
+  } else {
+    db.programs.push(program);
+  }
   writeLocalDb(db);
-  return stripSettingsSecret(db.settings);
+  return program;
+}
+
+export async function deleteProgramAdmin(id: string): Promise<boolean> {
+  const sb = getSupabaseClient();
+  if (sb) {
+    const { error, count } = await sb
+      .from('donation_programs')
+      .delete({ count: 'exact' })
+      .eq('id', id);
+    if (!error) {
+      return (count ?? 0) > 0;
+    }
+    console.warn('Supabase donation_programs delete fallback to local store:', error.message);
+  }
+
+  const db = readLocalDb();
+  const before = db.programs.length;
+  db.programs = db.programs.filter((p) => p.id !== id);
+  if (db.programs.length === before) return false;
+  writeLocalDb(db);
+  return true;
 }
 
 export async function incrementSuperAppDownload(id: string): Promise<SuperAppItem | null> {

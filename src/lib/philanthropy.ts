@@ -44,6 +44,15 @@ export const ALLOCATION_RATIOS: Record<
   },
 };
 
+export const DEFAULT_CATEGORY_DESCRIPTIONS: Record<DonationCategory, string> = {
+  WAQAF:
+    'Menahan pokok harta agar asetnya abadi dan manfaatnya terus mengalir lintas generasi seperti pembangunan masjid, asrama, dan lahan produktif pesantren.',
+  INFAQ:
+    'Mengeluarkan sebagian harta secara sukarela untuk kepentingan umum, fasilitas belajar, perpustakaan digital, serta operasional sarana pesantren.',
+  SHODAQOH:
+    'Pemberian tulus bagi penerima manfaat langsung seperti beasiswa santri tahfidz, yatim, dan dhuafa tanpa batasan waktu atau bentuk tertentu.',
+};
+
 export interface FundAllocationResult {
   category: DonationCategory;
   totalAmountIdr: number;

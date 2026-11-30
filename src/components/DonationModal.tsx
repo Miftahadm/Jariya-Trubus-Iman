@@ -56,10 +56,14 @@ export function DonationModal({
   useEffect(() => {
     if (open) {
       if (initialCategory) setCategory(initialCategory);
-      if (initialProgramId) setProgramId(initialProgramId);
+      if (initialProgramId) {
+        setProgramId(initialProgramId);
+      } else if (!programs.some((p) => p.id === programId) && programs[0]) {
+        setProgramId(programs[0].id);
+      }
       setErrorMsg(null);
     }
-  }, [open, initialCategory, initialProgramId]);
+  }, [open, initialCategory, initialProgramId, programs, programId]);
 
   const numericAmount = useMemo(() => {
     const parsed = Number.parseInt(amountInput.replace(/\D/g, ''), 10);
