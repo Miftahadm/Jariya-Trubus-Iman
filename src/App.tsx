@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AdminDashboard } from './components/AdminDashboard.tsx';
+import { BrandLogo } from './components/BrandLogo.tsx';
 import { DonationModal } from './components/DonationModal.tsx';
 import { PublicPortal } from './components/PublicPortal.tsx';
 import type { DonationCategory } from './lib/philanthropy.ts';
@@ -28,7 +29,7 @@ export default function App() {
     try {
       const res = await fetch('/api/bootstrap');
       if (!res.ok) {
-        throw new Error('Gagal memuat data Jariya di Trubus Iman.');
+        throw new Error('Gagal memuat data jariyamu.');
       }
       const payload = (await res.json()) as BootstrapPayload;
       setData(payload);
@@ -41,6 +42,12 @@ export default function App() {
   useEffect(() => {
     fetchBootstrap();
   }, [fetchBootstrap]);
+
+  useEffect(() => {
+    if (data?.settings.brandName) {
+      document.title = `${data.settings.brandName} — Filantropi Digital Pondok Pesantren Trubus Iman`;
+    }
+  }, [data?.settings.brandName]);
 
   const handleOpenDonate = (program?: DonationProgram) => {
     setSelectedProgramId(program?.id);
@@ -101,8 +108,9 @@ export default function App() {
 
   if (!data) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6 text-sm text-[#575A56]">
-        Menyiapkan Ekosistem Jariya di Trubus Iman...
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 p-6 text-sm text-[#575A56]">
+        <BrandLogo brandName="jariyamu" size="md" />
+        <span>Menyiapkan platform jariyamu...</span>
       </div>
     );
   }
@@ -112,7 +120,7 @@ export default function App() {
       {/* Strict 3-Zone Top Bar Contract */}
       <header className="sticky top-0 z-40 bg-[#FBF9F5]/95 backdrop-blur-sm border-b border-[#E5E0D5]">
         <div className="max-w-[1200px] mx-auto px-6 py-4 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-element Brand Wordmark */}
+          {/* Zone 1: Single-element Brand Mark + Wordmark */}
           <a
             href="#top"
             onClick={(e) => {
@@ -120,9 +128,9 @@ export default function App() {
               setRoute('public');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="font-editorial text-2xl font-semibold tracking-tight text-[#171A18] whitespace-nowrap shrink-0"
+            className="inline-flex items-center whitespace-nowrap shrink-0"
           >
-            {data.settings.brandName}
+            <BrandLogo brandName={data.settings.brandName} size="md" />
           </a>
 
           {/* Zone 2: 4 Single-line Navigation Links */}
@@ -202,10 +210,8 @@ export default function App() {
 
       <footer className="border-t border-[#E5E0D5] bg-[#F2EFE9] mt-auto">
         <div className="max-w-[1200px] mx-auto px-6 py-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-1.5 max-w-lg">
-            <div className="font-editorial text-xl font-semibold text-[#171A18]">
-              {data.settings.brandName}
-            </div>
+          <div className="space-y-2 max-w-lg">
+            <BrandLogo brandName={data.settings.brandName} size="sm" />
             <p className="text-xs text-[#575A56] leading-relaxed">
               {data.settings.footerTagline}
             </p>

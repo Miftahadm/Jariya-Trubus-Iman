@@ -24,15 +24,26 @@ export function downloadOfficialReceiptPdf(
   doc.setFillColor(20, 83, 45);
   doc.rect(0, 0, 210, 36, 'F');
 
+  // Emblem geometris jariyamu (lingkaran aksen emas & monogram J)
+  doc.setDrawColor(212, 170, 90);
+  doc.setLineWidth(0.6);
+  doc.roundedRect(18, 9, 13, 13, 3, 3, 'S');
+  doc.setTextColor(251, 249, 245);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.text('j', 24.5, 17.5, { align: 'center' });
+  doc.setFillColor(212, 170, 90);
+  doc.circle(26.8, 12.2, 1.1, 'F');
+
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
-  doc.text(settings.brandName.toUpperCase(), 18, 16);
+  doc.text(settings.brandName, 35, 16.5);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
-  doc.text(settings.institutionSubtitle, 18, 23);
-  doc.text('KUITANSI RESMI PENERIMAAN DANA AMANAH', 18, 30);
+  doc.setFontSize(9.5);
+  doc.text(settings.institutionSubtitle, 35, 22.5);
+  doc.text('KUITANSI RESMI PENERIMAAN DANA AMANAH', 18, 30.5);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);

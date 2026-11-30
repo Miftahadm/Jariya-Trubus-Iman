@@ -7,7 +7,7 @@ test.describe('Alur End-to-End Donasi Jariya di Trubus Iman', () => {
     await page.goto('/');
 
     // 1. Pastikan brand dan program unggulan tampil
-    await expect(page.getByRole('banner')).toContainText('Jariya');
+    await expect(page.getByRole('banner')).toContainText(/jariyamu/i);
 
     // 2. Buka modal donasi
     await page.getByRole('button', { name: 'Tunaikan Jariya' }).click();

@@ -17,6 +17,7 @@ import {
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { downloadOfficialReceiptPdf, exportTransactionsExcel } from '../lib/exporters.ts';
 import { formatDateID, formatIDR, type VerificationStatus } from '../lib/philanthropy.ts';
+import { BrandLogo } from './BrandLogo.tsx';
 import type {
   AppVersionEntry,
   BootstrapPayload,
@@ -310,7 +311,8 @@ export function AdminDashboard({
     return (
       <section className="max-w-md mx-auto px-6 py-20">
         <div className="bg-white border border-[#E5E0D5] rounded-xl p-8 space-y-6">
-          <div className="space-y-2">
+          <div className="space-y-3">
+            <BrandLogo brandName="jariyamu" size="sm" />
             <div className="inline-flex items-center gap-2 text-xs font-medium text-[#14532D]">
               <Lock className="w-4 h-4" />
               <span>Akses Pengurus Pesantren</span>
@@ -380,7 +382,7 @@ export function AdminDashboard({
   if (!overview || !editingSettings) {
     return (
       <section className="max-w-[1200px] mx-auto px-6 py-16 text-sm text-[#575A56]">
-        Memuat konsol pengelolaan Jariya di Trubus Iman...
+        Memuat konsol pengelolaan jariyamu...
       </section>
     );
   }
@@ -576,13 +578,26 @@ export function AdminDashboard({
             onSubmit={handleSaveSettings}
             className="bg-white border border-[#E5E0D5] rounded-xl p-6 md:p-8 space-y-6"
           >
-            <div>
-              <h2 className="font-editorial text-2xl font-semibold text-[#171A18]">
-                Kelola Konten Visual &amp; Teks Aplikasi
-              </h2>
-              <p className="text-xs text-[#575A56] mt-1">
-                Perubahan langsung memperbarui tampilan halaman publik donatur.
-              </p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-[#EFEAE0]">
+              <div>
+                <h2 className="font-editorial text-2xl font-semibold text-[#171A18]">
+                  Kelola Konten Visual &amp; Teks Aplikasi
+                </h2>
+                <p className="text-xs text-[#575A56] mt-1">
+                  Perubahan langsung memperbarui tampilan halaman publik donatur.
+                </p>
+              </div>
+              <div className="flex items-center gap-4 shrink-0">
+                <BrandLogo brandName={editingSettings.brandName || 'jariyamu'} size="md" />
+                <a
+                  href="/logo-jariyamu.svg"
+                  download="logo-jariyamu.svg"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border border-[#D6CEBE] bg-[#FBF9F5] text-[#171A18] rounded-lg hover:bg-[#F2EFE9] transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Unduh SVG
+                </a>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">

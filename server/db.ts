@@ -53,11 +53,11 @@ function createSeedDatabase(): PersistedDatabase {
     receiptSequence: 5,
     settings: {
       id: 'default',
-      brandName: 'Jariya Trubus Iman',
+      brandName: 'jariyamu',
       institutionSubtitle: 'Pondok Pesantren Trubus Iman · Kalimantan Timur',
       heroHeadline: 'Menjaga Amanah Waqaf & Infaq untuk Generasi Qur’ani',
       heroSubheadline:
-        'Platform filantropi digital resmi Pondok Pesantren Trubus Iman. Setiap rupiah teraudit otomatis dengan pembagian syariah transparan dan kuitansi digital terverifikasi.',
+        'jariyamu adalah platform filantropi digital resmi Pondok Pesantren Trubus Iman. Setiap rupiah teraudit otomatis dengan pembagian syariah transparan dan kuitansi digital terverifikasi.',
       heroImageUrl: '/src/assets/images/hero_pesantren_trubus_iman_1795944737160.jpg',
       announcementText:
         'Pembangunan Tahap II Masjid Jami’ & Asrama Tahfidz Trubus Iman sedang berjalan — laporan mutasi diperbarui setiap hari.',
