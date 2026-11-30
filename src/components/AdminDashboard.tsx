@@ -15,7 +15,7 @@ import {
   ShieldAlert,
   Trash2,
 } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { downloadOfficialReceiptPdf, exportTransactionsExcel } from '../lib/exporters.ts';
 import {
   DEFAULT_CATEGORY_DESCRIPTIONS,
@@ -39,6 +39,7 @@ import type {
 
 interface AdminDashboardProps {
   adminToken: string | null;
+  brandName?: string;
   onTokenChange: (token: string | null) => void;
   onDataUpdated: () => Promise<void>;
 }
@@ -64,6 +65,7 @@ const HERO_IMAGE_PRESETS = [
 
 export function AdminDashboard({
   adminToken,
+  brandName = 'jariyamu',
   onTokenChange,
   onDataUpdated,
 }: AdminDashboardProps) {
@@ -81,7 +83,12 @@ export function AdminDashboard({
     (BootstrapPayload & { monitoring: MonitoringOverview }) | null
   >(null);
   const [statusFilter, setStatusFilter] = useState<'ALL' | VerificationStatus>('ALL');
-  const [editingSettings, setEditingSettings] = useState<SiteSettings | null>(null);
+  const [editingSettings, setEditingSettingsState] = useState<SiteSettings | null>(null);
+  const settingsDirtyRef = useRef(false);
+  const setEditingSettings = (next: SiteSettings) => {
+    settingsDirtyRef.current = true;
+    setEditingSettingsState(next);
+  };
   const [notice, setNotice] = useState<string | null>(null);
   const [copiedAppId, setCopiedAppId] = useState<string | null>(null);
   const [togglingAppId, setTogglingAppId] = useState<string | null>(null);
@@ -120,7 +127,7 @@ export function AdminDashboard({
   };
 
   useEffect(() => {
-    fetch('/api/admin/status')
+    fetch('/api/admin/status', { cache: 'no-store' })
       .then((r) => r.json())
       .then((d: { configured: boolean; canClaim: boolean }) => setAuthStatus(d))
       .catch(() => setAuthStatus({ configured: true, canClaim: false }));
@@ -129,6 +136,7 @@ export function AdminDashboard({
   const loadOverview = useCallback(async () => {
     if (!adminToken) return;
     const res = await fetch('/api/admin/overview', {
+      cache: 'no-store',
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     if (res.status === 401) {
@@ -140,13 +148,32 @@ export function AdminDashboard({
         monitoring: MonitoringOverview;
       };
       setOverview(payload);
-      setEditingSettings(payload.settings);
+      if (!settingsDirtyRef.current) {
+        setEditingSettingsState(payload.settings);
+      }
     }
   }, [adminToken, onTokenChange]);
 
   useEffect(() => {
     loadOverview();
-  }, [loadOverview]);
+    if (!adminToken) return;
+
+    const syncWhenActive = () => {
+      if (document.visibilityState === 'visible') {
+        void loadOverview();
+      }
+    };
+
+    window.addEventListener('focus', syncWhenActive);
+    document.addEventListener('visibilitychange', syncWhenActive);
+    const timer = window.setInterval(syncWhenActive, 15_000);
+
+    return () => {
+      window.removeEventListener('focus', syncWhenActive);
+      document.removeEventListener('visibilitychange', syncWhenActive);
+      window.clearInterval(timer);
+    };
+  }, [adminToken, loadOverview]);
 
   const handleAuthSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -215,6 +242,7 @@ export function AdminDashboard({
       body: JSON.stringify(editingSettings),
     });
     if (res.ok) {
+      settingsDirtyRef.current = false;
       showToast('Pengaturan konten & visual aplikasi berhasil disimpan.');
       await loadOverview();
       await onDataUpdated();
@@ -456,7 +484,7 @@ export function AdminDashboard({
       <section className="max-w-md mx-auto px-6 py-20">
         <div className="bg-white border border-[#E5E0D5] rounded-xl p-8 space-y-6">
           <div className="space-y-3">
-            <BrandLogo brandName="jariyamu" size="sm" />
+            <BrandLogo brandName={brandName} size="sm" />
             <div className="inline-flex items-center gap-2 text-xs font-medium text-[#14532D]">
               <Lock className="w-4 h-4" />
               <span>Akses Pengurus Pesantren</span>

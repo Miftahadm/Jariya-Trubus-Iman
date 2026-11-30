@@ -22,8 +22,8 @@ test.describe('Alur End-to-End Donasi Jariya di Trubus Iman', () => {
     await expect(page.getByText(/JTI-\d{6}-\d{4}/)).toBeVisible();
     await page.getByRole('button', { name: 'Tutup' }).click();
 
-    // 4. Masuk ke Portal Admin
-    await page.getByRole('link', { name: 'Portal Admin' }).click();
+    // 4. Masuk ke Dashboard Admin melalui klik logo aplikasi
+    await page.getByRole('banner').getByRole('link').first().click();
     await page.getByLabel(/Sandi Admin/i).fill('2011');
     await page.getByRole('button', { name: 'Masuk Dashboard' }).click();
 

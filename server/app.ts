@@ -56,6 +56,14 @@ export function createApiApp(): Express {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
+  app.use('/api', (_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.setHeader('Surrogate-Control', 'no-store');
+    next();
+  });
+
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true, service: 'jariya-trubus-iman', timestamp: new Date().toISOString() });
   });

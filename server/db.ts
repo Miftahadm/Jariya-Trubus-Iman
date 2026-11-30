@@ -575,6 +575,51 @@ function maskPublicTransaction(tx: DonationTransaction): DonationTransaction {
   };
 }
 
+const META_PROGRAMS_ID = '__programs_json';
+const META_SHARIA_GUIDES_ID = '__sharia_guides_json';
+
+async function readSupabaseMetaJson<T>(sb: SupabaseClient, id: string): Promise<T | null> {
+  try {
+    const { data, error } = await sb
+      .from('site_settings')
+      .select('hero_subheadline')
+      .eq('id', id)
+      .maybeSingle();
+    if (error || !data?.hero_subheadline) return null;
+    return JSON.parse(data.hero_subheadline as string) as T;
+  } catch {
+    return null;
+  }
+}
+
+async function writeSupabaseMetaJson(
+  sb: SupabaseClient,
+  id: string,
+  payload: unknown
+): Promise<boolean> {
+  try {
+    const now = new Date().toISOString();
+    const { error } = await sb.from('site_settings').upsert({
+      id,
+      brand_name: '__system_meta__',
+      institution_subtitle: '__system_meta__',
+      hero_headline: id,
+      hero_subheadline: JSON.stringify(payload),
+      hero_image_url: '/logo-jariyamu.svg',
+      announcement_text: '__system_meta__',
+      bank_name: '__system_meta__',
+      bank_account_number: '0000',
+      bank_account_holder: '__system_meta__',
+      contact_whatsapp: '0000',
+      footer_tagline: '__system_meta__',
+      updated_at: now,
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 export async function getBootstrapData(includeSensitive = false): Promise<BootstrapPayload> {
   const localDbFallback = readLocalDb();
   const sb = getSupabaseClient();
@@ -582,14 +627,21 @@ export async function getBootstrapData(includeSensitive = false): Promise<Bootst
   if (sb) {
     try {
       await ensureSupabaseSeeded(sb);
-      const [settingsRes, donorsRes, txRes, appsRes, verRes, progRes] = await Promise.all([
-        sb.from('site_settings').select('*').eq('id', 'default').single(),
-        sb.from('donors').select('*'),
-        sb.from('transactions').select('*').order('created_at', { ascending: false }),
-        sb.from('super_apps').select('*').order('updated_at', { ascending: false }),
-        sb.from('app_versions').select('*').order('released_at', { ascending: false }),
-        sb.from('donation_programs').select('*').order('created_at', { ascending: true }),
-      ]);
+      const [settingsRes, donorsRes, txRes, appsRes, verRes, progRes, metaProg, metaGuides] =
+        await Promise.all([
+          sb.from('site_settings').select('*').eq('id', 'default').single(),
+          sb.from('donors').select('*'),
+          sb.from('transactions').select('*').order('created_at', { ascending: false }),
+          sb.from('super_apps').select('*').order('updated_at', { ascending: false }),
+          sb.from('app_versions').select('*').order('released_at', { ascending: false }),
+          sb.from('donation_programs').select('*').order('created_at', { ascending: true }),
+          readSupabaseMetaJson<DonationProgram[]>(sb, META_PROGRAMS_ID),
+          readSupabaseMetaJson<{
+            waqafDescription?: string;
+            infaqDescription?: string;
+            shodaqohDescription?: string;
+          }>(sb, META_SHARIA_GUIDES_ID),
+        ]);
 
       if (settingsRes.error) throw new Error(settingsRes.error.message);
       if (donorsRes.error) throw new Error(donorsRes.error.message);
@@ -597,11 +649,15 @@ export async function getBootstrapData(includeSensitive = false): Promise<Bootst
       if (appsRes.error) throw new Error(appsRes.error.message);
       if (verRes.error) throw new Error(verRes.error.message);
 
-      let programs: DonationProgram[] = localDbFallback.programs;
+      let programs: DonationProgram[] =
+        Array.isArray(metaProg) ? metaProg : localDbFallback.programs;
+
       if (!progRes.error && progRes.data) {
         if (progRes.data.length === 0) {
-          // Ensure default programs exist if table was freshly created after site_settings
-          const seedPrograms = createSeedDatabase().programs;
+          const seedPrograms =
+            Array.isArray(metaProg) && metaProg.length > 0
+              ? metaProg
+              : createSeedDatabase().programs;
           for (const prog of seedPrograms) {
             await sb.from('donation_programs').upsert({
               id: prog.id,
@@ -686,14 +742,17 @@ export async function getBootstrapData(includeSensitive = false): Promise<Bootst
         footerTagline: s.footer_tagline as string,
         waqafDescription:
           (s.waqaf_description as string | null) ||
+          metaGuides?.waqafDescription ||
           localDbFallback.settings.waqafDescription ||
           DEFAULT_CATEGORY_DESCRIPTIONS.WAQAF,
         infaqDescription:
           (s.infaq_description as string | null) ||
+          metaGuides?.infaqDescription ||
           localDbFallback.settings.infaqDescription ||
           DEFAULT_CATEGORY_DESCRIPTIONS.INFAQ,
         shodaqohDescription:
           (s.shodaqoh_description as string | null) ||
+          metaGuides?.shodaqohDescription ||
           localDbFallback.settings.shodaqohDescription ||
           DEFAULT_CATEGORY_DESCRIPTIONS.SHODAQOH,
         updatedAt: s.updated_at as string,
@@ -821,6 +880,11 @@ export async function createDonation(input: CreateDonationInput): Promise<Donati
         imageUrl: p.image_url as string,
         locationLabel: p.location_label as string,
       }));
+    } else if (progErr) {
+      const metaProg = await readSupabaseMetaJson<DonationProgram[]>(sb, META_PROGRAMS_ID);
+      if (Array.isArray(metaProg) && metaProg.length > 0) {
+        availablePrograms = metaProg;
+      }
     }
   }
 
@@ -1117,6 +1181,33 @@ export async function updateSiteSettingsAdmin(
         .update(corePayload)
         .eq('id', 'default');
       if (coreErr) throw new Error(coreErr.message);
+
+      if (
+        patch.waqafDescription !== undefined ||
+        patch.infaqDescription !== undefined ||
+        patch.shodaqohDescription !== undefined
+      ) {
+        const existingGuides =
+          (await readSupabaseMetaJson<{
+            waqafDescription?: string;
+            infaqDescription?: string;
+            shodaqohDescription?: string;
+          }>(sb, META_SHARIA_GUIDES_ID)) || {};
+        await writeSupabaseMetaJson(sb, META_SHARIA_GUIDES_ID, {
+          waqafDescription:
+            patch.waqafDescription ??
+            existingGuides.waqafDescription ??
+            localDb.settings.waqafDescription,
+          infaqDescription:
+            patch.infaqDescription ??
+            existingGuides.infaqDescription ??
+            localDb.settings.infaqDescription,
+          shodaqohDescription:
+            patch.shodaqohDescription ??
+            existingGuides.shodaqohDescription ??
+            localDb.settings.shodaqohDescription,
+        });
+      }
     }
 
     const full = await getBootstrapData(true);
@@ -1158,7 +1249,19 @@ export async function upsertProgramAdmin(
     if (!error) {
       return program;
     }
-    console.warn('Supabase donation_programs upsert fallback to local store:', error.message);
+    console.warn('Supabase donation_programs upsert using site_settings meta store:', error.message);
+    const current =
+      (await readSupabaseMetaJson<DonationProgram[]>(sb, META_PROGRAMS_ID)) ||
+      readLocalDb().programs;
+    const idx = current.findIndex((p) => p.id === id);
+    const nextPrograms = [...current];
+    if (idx >= 0) {
+      nextPrograms[idx] = program;
+    } else {
+      nextPrograms.push(program);
+    }
+    await writeSupabaseMetaJson(sb, META_PROGRAMS_ID, nextPrograms);
+    return program;
   }
 
   const db = readLocalDb();
@@ -1182,7 +1285,14 @@ export async function deleteProgramAdmin(id: string): Promise<boolean> {
     if (!error) {
       return (count ?? 0) > 0;
     }
-    console.warn('Supabase donation_programs delete fallback to local store:', error.message);
+    console.warn('Supabase donation_programs delete using site_settings meta store:', error.message);
+    const current =
+      (await readSupabaseMetaJson<DonationProgram[]>(sb, META_PROGRAMS_ID)) ||
+      readLocalDb().programs;
+    const nextPrograms = current.filter((p) => p.id !== id);
+    if (nextPrograms.length === current.length) return false;
+    await writeSupabaseMetaJson(sb, META_PROGRAMS_ID, nextPrograms);
+    return true;
   }
 
   const db = readLocalDb();

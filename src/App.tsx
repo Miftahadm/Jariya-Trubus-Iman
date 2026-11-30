@@ -27,7 +27,7 @@ export default function App() {
 
   const fetchBootstrap = useCallback(async () => {
     try {
-      const res = await fetch('/api/bootstrap');
+      const res = await fetch('/api/bootstrap', { cache: 'no-store' });
       if (!res.ok) {
         throw new Error('Gagal memuat data jariyamu.');
       }
@@ -41,6 +41,22 @@ export default function App() {
 
   useEffect(() => {
     fetchBootstrap();
+
+    const syncWhenActive = () => {
+      if (document.visibilityState === 'visible') {
+        void fetchBootstrap();
+      }
+    };
+
+    window.addEventListener('focus', syncWhenActive);
+    document.addEventListener('visibilitychange', syncWhenActive);
+    const timer = window.setInterval(syncWhenActive, 15_000);
+
+    return () => {
+      window.removeEventListener('focus', syncWhenActive);
+      document.removeEventListener('visibilitychange', syncWhenActive);
+      window.clearInterval(timer);
+    };
   }, [fetchBootstrap]);
 
   useEffect(() => {
@@ -120,21 +136,34 @@ export default function App() {
       {/* Strict 3-Zone Top Bar Contract */}
       <header className="sticky top-0 z-40 bg-[#FBF9F5]/95 backdrop-blur-sm border-b border-[#E5E0D5]">
         <div className="max-w-[1200px] mx-auto px-6 py-4 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-element Brand Mark + Wordmark */}
+          {/* Zone 1: Single-element Brand Mark + Wordmark (klik membuka Masuk Dashboard Admin) */}
           <a
-            href="#top"
+            href="#admin"
             onClick={(e) => {
               e.preventDefault();
-              setRoute('public');
+              setRoute('admin');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="inline-flex items-center whitespace-nowrap shrink-0"
+            className="inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
           >
             <BrandLogo brandName={data.settings.brandName} size="md" />
           </a>
 
           {/* Zone 2: 4 Single-line Navigation Links */}
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#4A4D48]">
+            <a
+              href="#top"
+              onClick={(e) => {
+                e.preventDefault();
+                setRoute('public');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`hover:text-[#14532D] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 ${
+                route === 'public' ? 'text-[#14532D] font-semibold' : ''
+              }`}
+            >
+              Beranda
+            </a>
             <a
               href="#program"
               onClick={(e) => {
@@ -165,18 +194,6 @@ export default function App() {
             >
               SuperApp
             </a>
-            <a
-              href="#admin"
-              onClick={(e) => {
-                e.preventDefault();
-                setRoute((prev) => (prev === 'admin' ? 'public' : 'admin'));
-              }}
-              className={`hover:text-[#14532D] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 ${
-                route === 'admin' ? 'text-[#14532D] font-semibold underline' : ''
-              }`}
-            >
-              Portal Admin
-            </a>
           </nav>
 
           {/* Zone 3: 1 Primary CTA Action */}
@@ -196,6 +213,7 @@ export default function App() {
         {route === 'admin' ? (
           <AdminDashboard
             adminToken={adminToken}
+            brandName={data.settings.brandName}
             onTokenChange={setAdminToken}
             onDataUpdated={fetchBootstrap}
           />
@@ -211,7 +229,16 @@ export default function App() {
       <footer className="border-t border-[#E5E0D5] bg-[#F2EFE9] mt-auto">
         <div className="max-w-[1200px] mx-auto px-6 py-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-2 max-w-lg">
-            <BrandLogo brandName={data.settings.brandName} size="sm" />
+            <button
+              type="button"
+              onClick={() => {
+                setRoute('admin');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="inline-flex items-center text-left cursor-pointer"
+            >
+              <BrandLogo brandName={data.settings.brandName} size="sm" />
+            </button>
             <p className="text-xs text-[#575A56] leading-relaxed">
               {data.settings.footerTagline}
             </p>
@@ -219,13 +246,18 @@ export default function App() {
 
           <div className="flex flex-wrap items-center gap-6 text-xs text-[#4A4D48]">
             <span>Layanan Amanah: {data.settings.contactWhatsapp}</span>
-            <button
-              type="button"
-              onClick={() => setRoute(route === 'admin' ? 'public' : 'admin')}
-              className="font-medium text-[#14532D] hover:underline underline-offset-4 whitespace-nowrap"
-            >
-              {route === 'admin' ? 'Kembali ke Halaman Donatur' : 'Portal Admin'}
-            </button>
+            {route === 'admin' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRoute('public');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="font-medium text-[#14532D] hover:underline underline-offset-4 whitespace-nowrap"
+              >
+                Kembali ke Halaman Donatur
+              </button>
+            )}
           </div>
         </div>
       </footer>
