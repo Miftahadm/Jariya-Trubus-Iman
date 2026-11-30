@@ -513,80 +513,86 @@ export function PublicPortal({
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {superApps
-            .filter((appItem) => appItem.isActive)
-            .map((appItem) => {
-              const shareUrl = `${window.location.origin}${appItem.apkUrl}`;
-              return (
-                <article
-                  key={appItem.id}
-                  className="bg-white border border-[#E5E0D5] rounded-xl p-6 flex flex-col justify-between space-y-6"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2 text-xs text-[#6B6E68]">
-                      <span className="font-mono font-medium text-[#14532D]">
-                        {appItem.version}
-                      </span>
-                      <span className="font-mono tabular-nums">{appItem.fileSizeMb}</span>
-                    </div>
-                    <div className="flex items-start gap-3">
-                      <div className="p-2.5 bg-[#F2EFE9] rounded-lg text-[#14532D] shrink-0">
-                        <Smartphone className="w-5 h-5" />
+        {superApps.filter((appItem) => appItem.isActive).length === 0 ? (
+          <div className="bg-white border border-[#E5E0D5] rounded-xl p-8 text-center text-sm text-[#575A56]">
+            Belum ada paket APK SuperApp yang sedang ditampilkan untuk publik saat ini.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {superApps
+              .filter((appItem) => appItem.isActive)
+              .map((appItem) => {
+                const shareUrl = `${window.location.origin}${appItem.apkUrl}`;
+                return (
+                  <article
+                    key={appItem.id}
+                    className="bg-white border border-[#E5E0D5] rounded-xl p-6 flex flex-col justify-between space-y-6"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2 text-xs text-[#6B6E68]">
+                        <span className="font-mono font-medium text-[#14532D]">
+                          {appItem.version}
+                        </span>
+                        <span className="font-mono tabular-nums">{appItem.fileSizeMb}</span>
                       </div>
-                      <div>
-                        <h3 className="font-editorial text-2xl font-semibold text-[#171A18] leading-tight">
-                          {appItem.name}
-                        </h3>
-                        <p className="text-xs text-[#575A56] mt-1">{appItem.tagline}</p>
+                      <div className="flex items-start gap-3">
+                        <div className="p-2.5 bg-[#F2EFE9] rounded-lg text-[#14532D] shrink-0">
+                          <Smartphone className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <h3 className="font-editorial text-2xl font-semibold text-[#171A18] leading-tight">
+                            {appItem.name}
+                          </h3>
+                          <p className="text-xs text-[#575A56] mt-1">{appItem.tagline}</p>
+                        </div>
                       </div>
+                      <p className="text-sm text-[#4A4D48] leading-relaxed">
+                        {appItem.description}
+                      </p>
                     </div>
-                    <p className="text-sm text-[#4A4D48] leading-relaxed">
-                      {appItem.description}
-                    </p>
-                  </div>
 
-                  <div className="space-y-3 pt-3 border-t border-[#F0ECE2]">
-                    <div className="flex items-center justify-between text-xs text-[#6B6E68]">
-                      <span>{appItem.minAndroid}</span>
-                      <span className="font-mono tabular-nums">
-                        {appItem.downloadCount} unduhan
-                      </span>
+                    <div className="space-y-3 pt-3 border-t border-[#F0ECE2]">
+                      <div className="flex items-center justify-between text-xs text-[#6B6E68]">
+                        <span>{appItem.minAndroid}</span>
+                        <span className="font-mono tabular-nums">
+                          {appItem.downloadCount} unduhan
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={downloadingAppId === appItem.id}
+                          onClick={() => handleDownloadApk(appItem)}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 text-xs font-semibold bg-[#14532D] text-white rounded-lg hover:bg-[#114425] transition-colors whitespace-nowrap"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          {downloadingAppId === appItem.id ? 'Menyiapkan...' : 'Unduh APK'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyLink(appItem.id, shareUrl)}
+                          className="inline-flex items-center gap-1.5 py-2.5 px-3 text-xs font-medium border border-[#D6CEBE] bg-white text-[#171A18] rounded-lg hover:bg-[#F2EFE9] transition-colors whitespace-nowrap shrink-0"
+                          title="Salin tautan APK untuk dibagikan ke wali santri"
+                        >
+                          {copiedId === appItem.id ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-[#14532D]" />
+                              Disalin
+                            </>
+                          ) : (
+                            <>
+                              <Share2 className="w-3.5 h-3.5" />
+                              Bagikan
+                            </>
+                          )}
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={downloadingAppId === appItem.id}
-                        onClick={() => handleDownloadApk(appItem)}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 text-xs font-semibold bg-[#14532D] text-white rounded-lg hover:bg-[#114425] transition-colors whitespace-nowrap"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        {downloadingAppId === appItem.id ? 'Menyiapkan...' : 'Unduh APK'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleCopyLink(appItem.id, shareUrl)}
-                        className="inline-flex items-center gap-1.5 py-2.5 px-3 text-xs font-medium border border-[#D6CEBE] bg-white text-[#171A18] rounded-lg hover:bg-[#F2EFE9] transition-colors whitespace-nowrap shrink-0"
-                        title="Salin tautan APK untuk dibagikan ke wali santri"
-                      >
-                        {copiedId === appItem.id ? (
-                          <>
-                            <Check className="w-3.5 h-3.5 text-[#14532D]" />
-                            Disalin
-                          </>
-                        ) : (
-                          <>
-                            <Share2 className="w-3.5 h-3.5" />
-                            Bagikan
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-        </div>
+                  </article>
+                );
+              })}
+          </div>
+        )}
       </section>
     </div>
   );

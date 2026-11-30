@@ -70,6 +70,7 @@ export function AdminDashboard({
   const [editingSettings, setEditingSettings] = useState<SiteSettings | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [copiedAppId, setCopiedAppId] = useState<string | null>(null);
+  const [togglingAppId, setTogglingAppId] = useState<string | null>(null);
 
   // SuperApp form state
   const [newAppName, setNewAppName] = useState('');
@@ -79,6 +80,7 @@ export function AdminDashboard({
   const [newAppDesc, setNewAppDesc] = useState('');
   const [newAppUrl, setNewAppUrl] = useState('/api/superapps/custom-apk/package.apk');
   const [newAppSize, setNewAppSize] = useState('19.5 MB');
+  const [newAppActive, setNewAppActive] = useState(true);
 
   // Version release form state
   const [verTag, setVerTag] = useState('');
@@ -210,7 +212,7 @@ export function AdminDashboard({
         apkUrl: newAppUrl,
         fileSizeMb: newAppSize,
         minAndroid: 'Android 9.0+',
-        isActive: true,
+        isActive: newAppActive,
       }),
     });
     if (res.ok) {
@@ -218,9 +220,40 @@ export function AdminDashboard({
       setNewAppSlug('');
       setNewAppTagline('');
       setNewAppDesc('');
+      setNewAppActive(true);
       showToast('Aplikasi SuperApp baru berhasil ditambahkan.');
       await loadOverview();
       await onDataUpdated();
+    }
+  };
+
+  const handleToggleSuperAppVisibility = async (appItem: SuperAppItem) => {
+    if (!adminToken || togglingAppId === appItem.id) return;
+    const nextActive = !appItem.isActive;
+    setTogglingAppId(appItem.id);
+    try {
+      const res = await fetch(`/api/admin/superapps/${appItem.id}/visibility`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ isActive: nextActive }),
+      });
+      if (res.ok) {
+        showToast(
+          nextActive
+            ? `${appItem.name} sekarang ditampilkan (ON) di halaman publik.`
+            : `${appItem.name} disembunyikan (OFF) dari halaman publik.`
+        );
+        await loadOverview();
+        await onDataUpdated();
+      } else {
+        const errPayload = (await res.json()) as { error?: string };
+        showToast(errPayload.error || 'Gagal mengubah visibilitas aplikasi.');
+      }
+    } finally {
+      setTogglingAppId(null);
     }
   };
 
@@ -856,6 +889,35 @@ export function AdminDashboard({
                   className="w-full px-3 py-2 font-mono text-xs bg-[#FBF9F5] border border-[#D6CEBE] rounded-lg"
                 />
               </div>
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-xs text-[#575A56]">Langsung tampilkan di portal publik</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={newAppActive}
+                  onClick={() => setNewAppActive((prev) => !prev)}
+                  className="inline-flex items-center gap-2 shrink-0"
+                >
+                  <span
+                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                      newAppActive ? 'bg-[#14532D]' : 'bg-[#D6CEBE]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                        newAppActive ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </span>
+                  <span
+                    className={`font-mono text-xs font-semibold w-7 text-left ${
+                      newAppActive ? 'text-[#14532D]' : 'text-[#6B6E68]'
+                    }`}
+                  >
+                    {newAppActive ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+              </div>
             </div>
             <button
               type="submit"
@@ -867,15 +929,28 @@ export function AdminDashboard({
           </form>
 
           <div className="lg:col-span-7 space-y-3">
+            <div className="flex items-center justify-between px-1 text-xs text-[#575A56]">
+              <span>Daftar Aplikasi SuperApp Terdaftar</span>
+              <span className="font-mono tabular-nums">
+                {overview.superApps.filter((a) => a.isActive).length} dari{' '}
+                {overview.superApps.length} tampil di publik
+              </span>
+            </div>
+
             {overview.superApps.map((appItem) => {
               const shareUrl = `${window.location.origin}${appItem.apkUrl}`;
+              const isBusy = togglingAppId === appItem.id;
               return (
                 <div
                   key={appItem.id}
-                  className="bg-white border border-[#E5E0D5] rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  className={`border rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors ${
+                    appItem.isActive
+                      ? 'bg-white border-[#E5E0D5]'
+                      : 'bg-[#F7F4EE] border-[#E5E0D5] opacity-85'
+                  }`}
                 >
                   <div className="space-y-1">
-                    <div className="flex items-center gap-2 text-xs text-[#6B6E68]">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B6E68]">
                       <span className="font-mono font-semibold text-[#14532D]">
                         {appItem.version}
                       </span>
@@ -885,11 +960,49 @@ export function AdminDashboard({
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>{appItem.fileSizeMb}</span>
+                      <span aria-hidden="true">·</span>
+                      <span
+                        className={
+                          appItem.isActive
+                            ? 'font-medium text-[#14532D]'
+                            : 'font-medium text-[#6B6E68]'
+                        }
+                      >
+                        {appItem.isActive ? 'Tampil di Publik' : 'Disembunyikan'}
+                      </span>
                     </div>
                     <div className="font-semibold text-[#171A18]">{appItem.name}</div>
                     <div className="text-xs text-[#575A56]">{appItem.tagline}</div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-3 shrink-0">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={appItem.isActive}
+                      disabled={isBusy}
+                      aria-label={`${appItem.isActive ? 'Sembunyikan' : 'Tampilkan'} ${appItem.name}`}
+                      onClick={() => handleToggleSuperAppVisibility(appItem)}
+                      className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-[#D6CEBE] bg-[#FBF9F5] hover:bg-[#F2EFE9] transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                    >
+                      <span
+                        className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                          appItem.isActive ? 'bg-[#14532D]' : 'bg-[#C4BCAE]'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                            appItem.isActive ? 'translate-x-[18px]' : 'translate-x-[3px]'
+                          }`}
+                        />
+                      </span>
+                      <span
+                        className={`font-mono text-xs font-semibold w-7 text-left ${
+                          appItem.isActive ? 'text-[#14532D]' : 'text-[#575A56]'
+                        }`}
+                      >
+                        {appItem.isActive ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
                     <button
                       type="button"
                       onClick={async () => {
@@ -897,7 +1010,7 @@ export function AdminDashboard({
                         setCopiedAppId(appItem.id);
                         setTimeout(() => setCopiedAppId(null), 2000);
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#D6CEBE] rounded-md hover:bg-[#F2EFE9]"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#D6CEBE] rounded-md hover:bg-[#F2EFE9] whitespace-nowrap shrink-0"
                     >
                       {copiedAppId === appItem.id ? (
                         <>

@@ -25,6 +25,7 @@ import {
   isSupabaseEnabled,
   saveAdminPasscodeHashToStore,
   updateSiteSettingsAdmin,
+  updateSuperAppVisibilityAdmin,
   updateTransactionAdmin,
   upsertSuperAppAdmin,
 } from './db.ts';
@@ -464,6 +465,34 @@ export function createApiApp(): Express {
 
         logAuditEvent(`SuperApp ${saved.name} (${saved.version}) disimpan.`);
         res.status(201).json(saved);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  app.patch(
+    '/api/admin/superapps/:id/visibility',
+    requireAdminAuth,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const body = req.body as Record<string, unknown>;
+        if (typeof body.isActive !== 'boolean') {
+          res.status(400).json({ error: 'Nilai visibilitas (isActive) harus berupa boolean.' });
+          return;
+        }
+        const updated = await updateSuperAppVisibilityAdmin(
+          String(req.params.id || ''),
+          body.isActive
+        );
+        if (!updated) {
+          res.status(404).json({ error: 'SuperApp tidak ditemukan.' });
+          return;
+        }
+        logAuditEvent(
+          `SuperApp ${updated.name} diubah status tampilannya menjadi ${updated.isActive ? 'ON (Tampil)' : 'OFF (Tersembunyi)'}.`
+        );
+        res.json(updated);
       } catch (err) {
         next(err);
       }

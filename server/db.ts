@@ -1100,6 +1100,50 @@ export async function upsertSuperAppAdmin(
   return record;
 }
 
+export async function updateSuperAppVisibilityAdmin(
+  id: string,
+  isActive: boolean
+): Promise<SuperAppItem | null> {
+  const now = new Date().toISOString();
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    const { data: updated, error } = await sb
+      .from('super_apps')
+      .update({ is_active: isActive, updated_at: now })
+      .eq('id', id)
+      .select('*')
+      .maybeSingle();
+
+    if (error) throw new Error(error.message);
+    if (!updated) return null;
+
+    return {
+      id: updated.id as string,
+      slug: updated.slug as string,
+      name: updated.name as string,
+      tagline: updated.tagline as string,
+      description: updated.description as string,
+      version: updated.version as string,
+      packageName: updated.package_name as string,
+      apkUrl: updated.apk_url as string,
+      fileSizeMb: updated.file_size_mb as string,
+      minAndroid: updated.min_android as string,
+      downloadCount: Number(updated.download_count),
+      isActive: Boolean(updated.is_active),
+      updatedAt: updated.updated_at as string,
+    };
+  }
+
+  const db = readLocalDb();
+  const app = db.superApps.find((item) => item.id === id);
+  if (!app) return null;
+  app.isActive = isActive;
+  app.updatedAt = now;
+  writeLocalDb(db);
+  return app;
+}
+
 export async function deleteSuperAppAdmin(id: string): Promise<boolean> {
   const sb = getSupabaseClient();
   if (sb) {
