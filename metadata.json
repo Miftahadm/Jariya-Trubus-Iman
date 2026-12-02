@@ -1,6 +1,6 @@
 {
-  "name": "Jariya di Trubus Iman",
-  "description": "Platform filantropi digital amanah, manajemen Infaq Shodaqoh Waqaf, kuitansi resmi PDF/Excel, dan ekosistem SuperApp Pondok Pesantren Trubus Iman.",
+  "name": "jariyamu",
+  "description": "jariyamu — Platform filantropi digital amanah, manajemen Infaq Shodaqoh Waqaf, kuitansi resmi PDF/Excel, dan ekosistem SuperApp Pondok Pesantren Trubus Iman.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
